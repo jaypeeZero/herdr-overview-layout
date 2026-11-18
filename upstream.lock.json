@@ -1,0 +1,67 @@
+{
+  "wingman": {
+    "repo": "https://github.com/jbped/herdr-mods",
+    "commit": "b693b33669b11f7156ca2d9e2ff9348ba6bc9850",
+    "path": "wingman/mods/wingman",
+    "license": "MIT",
+    "patch": "patches/wingman.patch"
+  },
+  "gitview": {
+    "release": "https://github.com/ChmaraX/herdr-gitview/releases/download/v0.6.0/herdr-gitview-app-{target}.tar.gz",
+    "version": "v0.6.0",
+    "path": "herdr-app/mods/gitview",
+    "binary": "bin/herdr-gitview",
+    "license": "MIT",
+    "patch": "patches/gitview.patch"
+  },
+  "gitview-diff": {
+    "release": "https://github.com/ChmaraX/herdr-gitview/releases/download/v0.6.0/herdr-gitview-app-{target}.tar.gz",
+    "version": "v0.6.0",
+    "path": "herdr-app/mods/gitview-diff",
+    "license": "MIT",
+    "patch": "patches/gitview-diff.patch"
+  },
+  "gitview-ask": {
+    "release": "https://github.com/ChmaraX/herdr-gitview/releases/download/v0.6.0/herdr-gitview-app-{target}.tar.gz",
+    "version": "v0.6.0",
+    "path": "herdr-app/mods/gitview-ask",
+    "license": "MIT"
+  },
+  "gitview-agents": {
+    "release": "https://github.com/ChmaraX/herdr-gitview/releases/download/v0.6.0/herdr-gitview-app-{target}.tar.gz",
+    "version": "v0.6.0",
+    "path": "herdr-app/mods/gitview-agents",
+    "license": "MIT"
+  },
+  "gitview-keys": {
+    "release": "https://github.com/ChmaraX/herdr-gitview/releases/download/v0.6.0/herdr-gitview-app-{target}.tar.gz",
+    "version": "v0.6.0",
+    "path": "herdr-app/mods/gitview-keys",
+    "license": "MIT"
+  },
+  "markdown-panel": {
+    "repo": "https://github.com/jlopezlira/herdr-kanso",
+    "commit": "8375f1132fa16a5a0c7d6f53354bddf7294e2206",
+    "path": "markdown-panel/mods/markdown-panel",
+    "license": "Apache-2.0",
+    "patch": "patches/markdown-panel.patch"
+  },
+  "better-files": {
+    "repo": "https://github.com/munza/herdr-mods",
+    "commit": "860626068cb7e32a1db96b2f66baadc271d5667a",
+    "path": "better-files/mods/better-files",
+    "license": "Apache-2.0"
+  },
+  "walkthrough": {
+    "repo": "https://github.com/dmazlum/herdr-walkthrough",
+    "commit": "f6fcab3419a3ce9a9dd6ebb4f66528bb8115302f",
+    "path": "mods/walkthrough",
+    "license": "MIT"
+  },
+  "pg": {
+    "repo": "https://github.com/iankressin/herdr-postgres-notebook",
+    "commit": "ab91ac993b975467846c3def5fd324671ecaecca",
+    "path": "mods/pg",
+    "license": "MIT"
+  }
+}

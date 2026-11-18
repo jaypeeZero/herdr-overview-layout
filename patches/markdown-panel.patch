@@ -1,0 +1,46 @@
+diff --git a/markdown-panel/main.js b/markdown-panel/main.js
+index 99fcdb5..deb82a3 100644
+--- a/markdown-panel/main.js
++++ b/markdown-panel/main.js
+@@ -12,7 +12,7 @@ import { markdownApi } from "./platform-markdown.js";
+ // doc.js and blocks.js are synced copies of kanso-panel's; edit those.
+ import { View, div, svg } from "gpui-kit";
+ import { v_flex, h_flex } from "gpui-base";
+-import { appHome, exec, watchFolder, focused, spaces, props, closeOverlay, theme, home } from "herdr";
++import { appHome, exec, watchFolder, focused, spaces, props, closeOverlay, theme, home, run } from "herdr";
+ import { MarkdownDoc, tildePath } from "./doc.js";
+ import { afterMount } from "./pure.js";
+ import { pollStart, pollNext, takeStamp, ArmPoll, asOf } from "./remote-file.js";
+@@ -65,6 +65,21 @@ export default class MarkdownPanel extends View {
+     this.notice = null;
+     const { on, folder } = placeOf(focused(), spaces(), home());
+     this.on = on; this.folder = folder;
++    // As a layout panel (props.panel: that node's id) rather than an overlay: closing hides the
++    // panel, and the file list follows the space that is shown.
++    this.panel = props()?.panel ?? null;
++    if (this.panel) {
++      this.spaceId = spaces().find((s) => s.active)?.id ?? null;
++      cx.timer.every(1500, (cx) => {
++        const now = spaces().find((s) => s.active)?.id ?? null;
++        if (now === this.spaceId) return;
++        this.spaceId = now;
++        const place = placeOf(focused(), spaces(), home());
++        this.on = place.on; this.folder = place.folder; this.files = null;
++        this.list(cx); this.findRecent(focused()?.terminal ?? null, cx);
++        cx.notify();
++      });
++    }
+     this.handle = cx.focus_handle();
+     // A binding, not on_key_down: a focused Textarea takes Escape first.
+     cx.bind_keys(["MarkdownPanel", "MarkdownPanel > Input"].map((context) => ({ keystroke: "escape", action: "markdown_panel_escape", context })));
+@@ -180,8 +195,8 @@ export default class MarkdownPanel extends View {
+   }
+ 
+   close(cx) {
+-    const doc = this.doc, id = props()?.overlay;
+-    const done = () => { if (id) closeOverlay(id); };
++    const doc = this.doc, id = props()?.overlay, panel = this.panel;
++    const done = () => { if (id) closeOverlay(id); else if (panel) run("layout.hide", { id: panel }); };
+     if (!doc) { done(); return; }
+     cx.spawn(async (cx) => {
+       if (!(await doc.flush())) { cx.notify(); return; }

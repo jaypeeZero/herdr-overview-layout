@@ -1,0 +1,28 @@
+#!/bin/sh
+# space-log: add a line to the progress log of the Herdr space this terminal is in.
+#   space-log "Planned the API change"   add a line (shown in the space's Progress panel
+#                                        and on its Overview card)
+#   space-log hook                       SessionStart hook: tells an agent inside Herdr about it
+# The space-log mod files each line under its space; this only drops it in the inbox.
+set -eu
+dir="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/data/space-log"
+
+if [ "${1:-}" = hook ]; then
+  cat >/dev/null
+  [ -n "${HC_TERMINAL_ID:-}" ] || exit 0
+  ctx='You are running inside Herdr. The user follows this space'"'"'s progress in a log. Add a line with: space-log \"<what happened>\" when you reach a milestone (planned, implemented, reviewed, PR opened, blocked, handed off) or when the user asks you to log something. One short, specific line each time.'
+  printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$ctx"
+  exit 0
+fi
+
+[ -n "${HC_TERMINAL_ID:-}" ] || { echo "space-log: run this inside a Herdr terminal" >&2; exit 1; }
+[ $# -gt 0 ] || { echo 'usage: space-log "<what happened>"' >&2; exit 2; }
+
+# One line of JSON text: newlines and tabs become spaces, backslashes and quotes are escaped.
+text="$(printf '%s' "$*" | tr '\n\r\t' '   ' | sed 's/\\/\\\\/g; s/"/\\"/g')"
+now="$(date +%s)"
+id="$now-$HC_TERMINAL_ID-$$"
+mkdir -p "$dir/inbox"
+printf '{"id":"%s","terminal":"%s","text":"%s","at":%s000}\n' "$id" "$HC_TERMINAL_ID" "$text" "$now" >"$dir/inbox/$id.tmp"
+mv "$dir/inbox/$id.tmp" "$dir/inbox/$id.json"
+echo "logged"

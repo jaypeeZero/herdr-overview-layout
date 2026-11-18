@@ -1,0 +1,9 @@
+{
+  "global": {
+    "cmd-shift-o": "mod.open:overview",
+    "cmd-shift-g": "mod.open:overview-git",
+    "cmd-g": "mod.open:overview-lazygit",
+    "cmd-shift-m": "layout.toggle:panel-right",
+    "cmd-shift-k": "mod.open:walkthrough"
+  }
+}

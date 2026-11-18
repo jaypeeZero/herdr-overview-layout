@@ -1,0 +1,15 @@
+This layout builds on other people's work.
+
+mods/my-tabs is Herdr's shipped "tabs" mod (https://github.com/ogulcancelik/herdr,
+Apache-2.0), changed: Overview, panel, tool and settings buttons, per-space panel memory.
+
+install.sh fetches these at the versions upstream.lock.json pins; patches/ changes the
+ones listed there, and RECIPE.md says what each change does:
+
+  wingman          https://github.com/jbped/herdr-mods                    MIT         patched
+  gitview, gitview-diff, gitview-ask, gitview-agents, gitview-keys
+                   https://github.com/ChmaraX/herdr-gitview (v0.6.0)      MIT         gitview, gitview-diff patched
+  markdown-panel   https://github.com/jlopezlira/herdr-kanso              Apache-2.0  patched
+  better-files     https://github.com/munza/herdr-mods                    Apache-2.0
+  walkthrough      https://github.com/dmazlum/herdr-walkthrough           MIT
+  pg               https://github.com/iankressin/herdr-postgres-notebook  MIT

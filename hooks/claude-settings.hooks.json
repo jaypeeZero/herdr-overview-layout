@@ -1,0 +1,53 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^(Edit|Write|MultiEdit|NotebookEdit|edit|write|notebook_edit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$HOME/.config/herdr-app/mods/wingman/hooks/wingman-hook.sh\"; [ -f \"$f\" ] || exit 0; sh \"$f\" post # herdr-wingman-hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(edit|write|notebook_edit)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$HOME/.config/herdr-app/mods/wingman/hooks/wingman-hook.sh\"; [ -f \"$f\" ] || exit 0; sh \"$f\" pre # herdr-wingman-hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$HOME/.config/herdr-app/mods/wingman/hooks/wingman-hook.sh\"; [ -f \"$f\" ] || exit 0; sh \"$f\" prompt # herdr-wingman-hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$HOME/.config/herdr-app/mods/space-log/bin/space-log\"; [ -f \"$f\" ] || exit 0; sh \"$f\" hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": ["Bash(space-log *)"]
+  }
+}

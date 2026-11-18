@@ -1,0 +1,467 @@
+diff --git a/gitview-diff/diffview.js b/gitview-diff/diffview.js
+index 46f1b46..a5bb012 100644
+--- a/gitview-diff/diffview.js
++++ b/gitview-diff/diffview.js
+@@ -212,7 +212,35 @@ export function renderRow(item, ctx) {
+             return span.when(Boolean(fg), (e) => e.text_color(readable(color(fg, t), behind, t))).when(own, (e) => e.bg(color(bg, t)));
+           }),
+         ),
+-    );
++    )
++    .when(Boolean(ctx.hunkStarts?.has(index)), (e) => e.child(hunkButton(t, ctx, index)));
++}
++
++// A hunk's button, on its first changed row: stages or unstages the hunk.
++function hunkButton(t, ctx, index) {
++  return div()
++    .id(`hunk-${index}`)
++    .absolute()
++    .top_0()
++    .right(8)
++    .h(ROW)
++    .flex()
++    .items_center()
++    .px(6)
++    .rounded(4)
++    .border_1()
++    .border_color(t.border)
++    .bg(t.raised)
++    .cursor_pointer()
++    .text_size(11)
++    .text_color(t.foreground)
++    .hover((s) => s.bg(t.hover))
++    .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
++    .on_click((_e, cx) => {
++      cx.stop_propagation();
++      ctx.onHunk(index, cx);
++    })
++    .child(ctx.hunkLabel);
+ }
+ 
+ // The cursor row's wash: the theme's text colour at 10% (6% when the pane
+diff --git b/gitview-diff/hunks.js b/gitview-diff/hunks.js
+new file mode 100644
+index 0000000..d4c2aed
+--- /dev/null
++++ b/gitview-diff/hunks.js
+@@ -0,0 +1,100 @@
++// One hunk of a file's `git diff` as a patch of its own, for `git apply
++// --cached`. Pure: the diff pane reads the diff text and runs the script
++// this builds; nothing here touches git or the app.
++
++const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
++
++// The file's header (the lines before its first hunk: diff --git, index,
++// ---/+++, or new/deleted file mode) and its hunks, each with its header line
++// first and its body after.
++export function parseDiff(text) {
++  const lines = text.split("\n");
++  if (lines.at(-1) === "") lines.pop();
++  const head = [];
++  const hunks = [];
++  for (const line of lines) {
++    const m = HUNK_HEADER.exec(line);
++    if (m) {
++      hunks.push({
++        oldStart: Number(m[1]),
++        oldCount: m[2] === undefined ? 1 : Number(m[2]),
++        newStart: Number(m[3]),
++        newCount: m[4] === undefined ? 1 : Number(m[4]),
++        lines: [line],
++      });
++    } else if (hunks.length) {
++      hunks.at(-1).lines.push(line);
++    } else {
++      head.push(line);
++    }
++  }
++  return { head, hunks };
++}
++
++// The patch that carries hunk `index` alone: the file's header, then the hunk.
++export function hunkPatch({ head, hunks }, index) {
++  const hunk = hunks[index];
++  if (!hunk) throw new Error(`no hunk ${index} in this diff`);
++  return [...head, ...hunk.lines].join("\n") + "\n";
++}
++
++// Each changed or context line's hunk: added lines by new-side number,
++// removed lines by old-side number, context lines by new-side number. The
++// counts come from the body, so a bad header count can't shift them.
++function lineMaps(hunks) {
++  const added = new Map();
++  const removed = new Map();
++  const context = new Map();
++  hunks.forEach((hunk, i) => {
++    let o = hunk.oldStart;
++    let n = hunk.newStart;
++    for (const line of hunk.lines.slice(1)) {
++      const mark = line[0];
++      if (mark === "+") added.set(n++, i);
++      else if (mark === "-") removed.set(o++, i);
++      else if (mark === " ") {
++        context.set(n, i);
++        o++;
++        n++;
++      }
++    }
++  });
++  return { added, removed, context };
++}
++
++function hunkOfRow(maps, row) {
++  if (row.k === "add") return maps.added.get(row.n) ?? -1;
++  if (row.k === "del") return maps.removed.get(row.o) ?? -1;
++  if (row.k === "ctx") return maps.context.get(row.n) ?? -1;
++  return -1;
++}
++
++// The index of the hunk a diff row (engine row: k, o, n) sits in, or -1.
++export function hunkIndexOfRow(parsed, row) {
++  return hunkOfRow(lineMaps(parsed.hunks), row);
++}
++
++// The rows that show a hunk's button: the first changed row of each hunk.
++export function hunkStarts(parsed, rows) {
++  const maps = lineMaps(parsed.hunks);
++  const seen = new Set();
++  const starts = new Set();
++  rows.forEach((row, i) => {
++    if (row.k !== "add" && row.k !== "del") return;
++    const hunk = hunkOfRow(maps, row);
++    if (hunk < 0 || seen.has(hunk)) return;
++    seen.add(hunk);
++    starts.add(i);
++  });
++  return starts;
++}
++
++// A POSIX shell word for `s`, in single quotes.
++const shellWord = (s) => `'${s.replace(/'/g, "'\\''")}'`;
++
++// The shell line that feeds `patch` to git apply on the index. exec runs
++// programs without stdin, so the patch goes in as a quoted printf argument.
++export function applyScript(patch, { reverse = false } = {}) {
++  const flags = reverse ? " --reverse" : "";
++  return `printf '%s' ${shellWord(patch)} | git apply --cached${flags}`;
++}
+diff --git b/gitview-diff/hunks.test.js b/gitview-diff/hunks.test.js
+new file mode 100644
+index 0000000..b132833
+--- /dev/null
++++ b/gitview-diff/hunks.test.js
+@@ -0,0 +1,126 @@
++// Run from this folder: node --test hunks.test.js
++
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { execFileSync } from "node:child_process";
++import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
++import { tmpdir } from "node:os";
++import { join } from "node:path";
++import { applyScript, hunkIndexOfRow, hunkPatch, hunkStarts, parseDiff } from "./hunks.js";
++
++const MULTI = [
++  "diff --git a/notes.txt b/notes.txt",
++  "index 1111111..2222222 100644",
++  "--- a/notes.txt",
++  "+++ b/notes.txt",
++  "@@ -1,4 +1,4 @@",
++  "-alpha one",
++  "+alpha ONE",
++  " alpha two",
++  " alpha three",
++  " alpha four",
++  "@@ -10,6 +10,7 @@ ctx",
++  " beta 10",
++  " beta 11",
++  "-beta 12",
++  "+beta 12 changed",
++  "+beta 12b added",
++  " beta 13",
++  " beta 14",
++  " beta 15",
++  "@@ -30,3 +31,3 @@",
++  " gamma 30",
++  "-gamma 31",
++  "+gamma 31 changed",
++  " gamma 32",
++].join("\n") + "\n";
++
++const HEADER = MULTI.split("\n").slice(0, 4);
++const HUNK_1 = MULTI.split("\n").slice(4, 10);
++const HUNK_2 = MULTI.split("\n").slice(10, 19);
++const HUNK_3 = MULTI.split("\n").slice(19, 24);
++
++const NEW_FILE = [
++  "diff --git a/src/new.txt b/src/new.txt",
++  "new file mode 100644",
++  "index 0000000..3333333",
++  "--- /dev/null",
++  "+++ b/src/new.txt",
++  "@@ -0,0 +1,2 @@",
++  "+first line",
++  "+second line",
++].join("\n") + "\n";
++
++const NO_NEWLINE = [
++  "diff --git a/tail.txt b/tail.txt",
++  "index 4444444..5555555 100644",
++  "--- a/tail.txt",
++  "+++ b/tail.txt",
++  "@@ -1,2 +1,2 @@",
++  " keep",
++  "-last old",
++  "\\ No newline at end of file",
++  "+last new",
++  "\\ No newline at end of file",
++].join("\n") + "\n";
++
++test("a middle hunk of a multi-hunk file patches with only its own lines", () => {
++  assert.equal(hunkPatch(parseDiff(MULTI), 1), [...HEADER, ...HUNK_2].join("\n") + "\n");
++});
++
++test("the first hunk of a file patches from the file start, without the later hunks", () => {
++  assert.equal(hunkPatch(parseDiff(MULTI), 0), [...HEADER, ...HUNK_1].join("\n") + "\n");
++});
++
++test("the last hunk patches with its own header and no earlier lines", () => {
++  assert.equal(hunkPatch(parseDiff(MULTI), 2), [...HEADER, ...HUNK_3].join("\n") + "\n");
++});
++
++test("a new file's hunk keeps the new-file header so git creates the file", () => {
++  assert.equal(hunkPatch(parseDiff(NEW_FILE), 0), NEW_FILE);
++});
++
++test("a hunk of a file with no trailing newline keeps both no-newline markers", () => {
++  assert.equal(hunkPatch(parseDiff(NO_NEWLINE), 0), NO_NEWLINE);
++});
++
++test("a changed line belongs to the hunk whose range holds it", () => {
++  const parsed = parseDiff(MULTI);
++  assert.equal(hunkIndexOfRow(parsed, { k: "add", n: 13 }), 1);
++  assert.equal(hunkIndexOfRow(parsed, { k: "del", o: 31 }), 2);
++  assert.equal(hunkIndexOfRow(parsed, { k: "ctx", o: 2, n: 2 }), 0);
++  assert.equal(hunkIndexOfRow(parsed, { k: "fold" }), -1);
++});
++
++test("the button rows are the first changed row of each hunk", () => {
++  const rows = [
++    { k: "del", o: 1 }, { k: "add", n: 1 }, { k: "ctx", o: 2, n: 2 }, { k: "ctx", o: 3, n: 3 }, { k: "ctx", o: 4, n: 4 },
++    { k: "fold" },
++    { k: "ctx", o: 10, n: 10 }, { k: "ctx", o: 11, n: 11 }, { k: "del", o: 12 }, { k: "add", n: 12 }, { k: "add", n: 13 },
++    { k: "ctx", o: 13, n: 14 }, { k: "ctx", o: 14, n: 15 }, { k: "ctx", o: 15, n: 16 },
++    { k: "fold" },
++    { k: "ctx", o: 30, n: 31 }, { k: "del", o: 31 }, { k: "add", n: 32 }, { k: "ctx", o: 32, n: 33 },
++  ];
++  assert.deepEqual([...hunkStarts(parseDiff(MULTI), rows)].sort((a, b) => a - b), [0, 8, 16]);
++});
++
++test("staging one hunk with the built script changes only that hunk in the index", () => {
++  const dir = mkdtempSync(join(tmpdir(), "gitview-hunks-"));
++  try {
++    const git = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
++    const v1 = Array.from({ length: 30 }, (_, i) => `line ${String(i + 1).padStart(2, "0")}`);
++    const v2 = v1.map((l, i) => (i === 2 ? "LINE 03 changed" : i === 24 ? "LINE 25 changed" : l));
++    git("init", "-q");
++    writeFileSync(join(dir, "notes.txt"), v1.join("\n") + "\n");
++    git("add", "notes.txt");
++    writeFileSync(join(dir, "notes.txt"), v2.join("\n") + "\n");
++    const unstaged = git("diff", "--no-color", "-U3", "--", "notes.txt");
++    const second = hunkPatch(parseDiff(unstaged), 1);
++    execFileSync("/bin/sh", ["-c", applyScript(second)], { cwd: dir });
++    const expected = v1.map((l, i) => (i === 24 ? "LINE 25 changed" : l)).join("\n") + "\n";
++    assert.equal(git("show", ":notes.txt"), expected);
++    assert.equal(git("diff", "--no-color", "-U0", "--", "notes.txt").includes("LINE 03 changed"), true);
++  } finally {
++    rmSync(dir, { recursive: true, force: true });
++  }
++});
+diff --git a/gitview-diff/main.js b/gitview-diff/main.js
+index aa4aabe..553f30b 100644
+--- a/gitview-diff/main.js
++++ b/gitview-diff/main.js
+@@ -15,12 +15,13 @@
+ 
+ import { View, div } from "gpui-kit";
+ import { v_flex, TextareaState } from "gpui-base";
+-import { focused, props, setShared, settings, shared, spaces, theme } from "herdr";
++import { closeOverlay, exec, focused, props, setShared, settings, shared, spaces, theme } from "herdr";
+ import { Tracer, run } from "./telemetry.js";
+ import { gv, message } from "./engine.js";
+ import { diffArgs, isDark, sameFile, sameShown } from "./model.js";
+ import { allowed, confirmDiscard, sendNotes, takeDiscard } from "./actions.js";
+-import { addNote, answerIn, ask, cursorIn, liveView, notesKey, notesOf, previewOff, removeNotes, setCursor, setPreviewOff, viewIn } from "./shared.js";
++import { addNote, answerIn, ask, cursorIn, liveView, notesKey, notesOf, previewOff, removeNotes, setCursor, setPreviewOff, stampChanged, viewIn } from "./shared.js";
++import { applyScript, hunkIndexOfRow, hunkPatch, hunkStarts, parseDiff } from "./hunks.js";
+ import { diffPane } from "./layout.js";
+ import { Flash, Loads, commandLoop, debounced, keyEvent, keyName, takeKeyboard } from "./modkit.js";
+ import { panePlacement } from "./placement.js";
+@@ -45,6 +46,26 @@ const PAD_COLS = 2;
+ const inDiff = (run) => (v, cx) => (v.inPreview() ? v.flash.set("that works in Diff: m switches") : v.ready() ? run(v, cx) : null);
+ const diffShown = (v) => !v.inPreview();
+ 
++// The op S runs on a hunk: stage it in the unstaged diff, unstage it in the
++// staged one. Null where a hunk isn't one: a commit, the branch, a conflict,
++// a rename (s and u take those files whole).
++const HUNK_OPS = { changes: "stage", staged: "unstage" };
++function hunkOp(view) {
++  return view && !view.commit && !view.orig ? HUNK_OPS[view.section] ?? null : null;
++}
++
++// No hunk buttons (until a diff's hunks are loaded).
++const NO_STARTS = new Set();
++
++// The file's diff as git shows it on the view's side. The prefixes are fixed:
++// a diff.noprefix config would make the patch's paths unreadable to git apply.
++async function hunkText(view, cached) {
++  const args = ["diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-U3", ...(cached ? ["--cached"] : []), "--", view.path];
++  const r = await exec("git", args, { cwd: view.root, on: view.on });
++  if (r.code !== 0) throw new Error((r.stderr || `git diff exited ${r.code}`).trim());
++  return r.stdout;
++}
++
+ // The pane's keys (keymap.js): the handling, the footer's keycaps and the
+ // keys card.
+ const KEYS = [
+@@ -54,6 +75,7 @@ const KEYS = [
+   { caps: ["h", "l"], label: "scroll sideways", on: { h: inDiff((v) => v.sideways(-1)), left: inDiff((v) => v.sideways(-1)), l: inDiff((v) => v.sideways(1)), right: inDiff((v) => v.sideways(1)) } },
+   { caps: ["s"], label: "stage", rank: 1, on: { s: (v, cx) => v.act("stage", cx) } },
+   { caps: ["u"], label: "unstage", rank: 2, on: { u: (v, cx) => v.act("unstage", cx) } },
++  { caps: ["S"], label: (v) => (hunkOp(v.view) === "unstage" ? "unstage hunk" : "stage hunk"), rank: 2.5, when: (v) => Boolean(hunkOp(v.view)), on: { S: inDiff((v, cx) => v.hunkKey(cx)) } },
+   { caps: ["m"], label: "diff / preview", rank: 4, when: (v) => Boolean(previewKind(v.view)), on: { m: (v, cx) => v.togglePreview(cx) } },
+   { caps: ["v"], label: "select", rank: 5, when: diffShown, on: { v: inDiff((v) => { v.anchor = v.anchor === null ? v.cursor : null; }) } },
+   { caps: ["a"], label: "note", rank: 6, when: diffShown, on: { a: inDiff((v) => v.annotate()) } },
+@@ -62,7 +84,7 @@ const KEYS = [
+   { caps: ["x"], label: "discard", rank: 8, on: { x: (v, cx) => v.act("discard", cx) } },
+   { caps: ["p"], label: "send notes", rank: 9, on: { p: (v, cx) => v.send(cx) } },
+   { caps: ["r"], label: "reload", on: { r: (v, cx) => v.reload(cx) } },
+-  { caps: ["escape"], label: "clear the selection", on: { escape: (v) => { v.anchor = null; } } },
++  { caps: ["escape"], label: "clear the selection (in the popup, then close it)", on: { escape: (v) => v.escape() } },
+   { caps: ["?"], label: "all keys", on: { "?": (v) => toggleKeys("gitview: the diff pane", [{ title: "Diff pane", table: KEYS }], v) } },
+ ];
+ const NOTE_KEYS = [{ caps: ["enter"], label: "save the note", rank: 1, on: {} }, { caps: ["escape"], label: "cancel", rank: 2, on: {} }];
+@@ -80,6 +102,8 @@ export default class GitDiff extends View {
+     }, () => ({ ...this.traceFields(), loads: this.loads.names(), cursor: this.cursor, error: this.diff?.error ?? null }));
+     this.tr.start(cx);
+     this.place = panePlacement(props()); // props(): read here only (placement.js)
++    this.overlay = props()?.overlay ?? null; // the popup's dialog, when it is one
++    this.hunkRows = null; // {diff, starts}: the hunk buttons' rows, for the diff they're of
+     this.handle = cx.focus_handle();
+     this.scroll = new Scroller("gitview-diff-rows", { horizontal: true });
+     this.col = COL_FALLBACK; // one column's width (px), until the probe measures it
+@@ -116,6 +140,7 @@ export default class GitDiff extends View {
+ 
+   // This copy's pane (null: not yet in the app's lists).
+   myPane() {
++    if (this.place.popup) return null; // a dialog's diff is no pane of the tab's
+     return diffPane(this.tab())?.pane ?? null;
+   }
+ 
+@@ -303,9 +328,77 @@ export default class GitDiff extends View {
+       this.cursor = Math.min(this.cursor, Math.max(0, n - 1));
+       if (this.anchor !== null) this.anchor = Math.min(this.anchor, Math.max(0, n - 1));
+       this.publishCursor();
++      this.loadHunks(cx);
+     });
+   }
+ 
++  // The shown diff's hunks, from git's own diff of the file: where each
++  // hunk's button goes. Its own load, after the rows, so the rows never wait
++  // for it; kept against the diff it was made from (a newer one drops it).
++  loadHunks(cx) {
++    const view = this.view;
++    const diff = this.diff;
++    const op = hunkOp(view);
++    if (!op || !diff.rows.length) {
++      this.hunkRows = null;
++      return;
++    }
++    this.loads.latest(cx, "hunks", async (cx) => {
++      let starts;
++      try {
++        starts = hunkStarts(parseDiff(await hunkText(view, op === "unstage")), diff.rows);
++      } catch {
++        starts = NO_STARTS; // no buttons; the rows and S still work
++      }
++      if (this.diff !== diff) return;
++      this.hunkRows = { diff, starts };
++      cx.notify();
++    }, { quiet: true });
++  }
++
++  // S: the hunk under the cursor, staged or unstaged as its diff is.
++  hunkKey(cx) {
++    const op = hunkOp(this.view);
++    if (!op) return this.flash.set("hunks stage in the unstaged or staged diff");
++    const row = this.diff.rows[this.cursor];
++    if (!row || (row.k !== "add" && row.k !== "del" && row.k !== "ctx")) return this.flash.set("put the cursor on a line of the hunk");
++    this.applyHunk(op, row, cx);
++  }
++
++  // The hunk `row` is in, from git's current diff of the file: its patch, then
++  // git apply --cached on the index (reverse to unstage). Then the pane shows
++  // the file as it is now, and the list is told the repo changed.
++  applyHunk(op, row, cx) {
++    const view = this.view;
++    const cached = op === "unstage";
++    this.loads.run(cx, `hunk-${op}`, async (cx) => {
++      try {
++        const parsed = parseDiff(await hunkText(view, cached));
++        const index = hunkIndexOfRow(parsed, row);
++        if (index < 0) throw new Error("that line is no longer in a hunk: r reloads the diff");
++        const r = await exec("/bin/sh", ["-c", applyScript(hunkPatch(parsed, index), { reverse: cached })], { cwd: view.root, on: view.on });
++        if (r.code !== 0) throw new Error((r.stderr || `git apply exited ${r.code}`).trim());
++      } catch (e) {
++        this.flash.set(message(e));
++        return;
++      }
++      if (!view.on) stampChanged(view.root, Date.now(), "all");
++      this.reload(cx);
++    });
++  }
++
++  // Esc: the selection goes; with none, the popup's dialog closes.
++  escape() {
++    if (this.anchor === null && this.place.popup && this.overlay) return closeOverlay(this.overlay);
++    this.anchor = null;
++  }
++
++  // The dialog closed (Esc, or the popup command again): the popup is no
++  // longer open, so its command opens a new one.
++  close() {
++    if (this.place.popup && shared("gitview.popup") === this.overlay) setShared("gitview.popup", null);
++  }
++
+   // Row i as a line: its new-side number, else its old side's (null: a
+   // fold, nothing).
+   lineKey(i) {
+@@ -687,6 +780,13 @@ export default class GitDiff extends View {
+       onDown: (i, e, cx) => this.down(i, e, cx),
+       onMove: (i, cx) => this.over(i, cx),
+       onDeleteNote: (n, cx) => { removeNotes(key, [n.id]); cx.notify(); },
++      // Hunk buttons: the rows loaded for this diff only (loadHunks).
++      hunkStarts: !b.old && this.hunkRows?.diff === this.diff ? this.hunkRows.starts : NO_STARTS,
++      hunkLabel: hunkOp(this.view) === "unstage" ? "unstage hunk" : "stage hunk",
++      onHunk: (i, cx) => {
++        const op = hunkOp(this.view);
++        if (op) this.applyHunk(op, this.diff.rows[i], cx);
++      },
+     };
+     const display = this.display;
+     const rich = Boolean(this.view && previewKind(this.view));
+diff --git a/gitview-diff/placement.js b/gitview-diff/placement.js
+index 1de3ccd..65edf2c 100644
+--- a/gitview-diff/placement.js
++++ b/gitview-diff/placement.js
+@@ -152,5 +152,9 @@ class PanelCycle {
+ const panelPane = (p) => ({ tab: () => p.tab ?? null, closeButton: true, closesForHerdrNvim: true });
+ const tabPane = (p) => ({ tab: () => ownTab(p.space ?? null), closeButton: false, closesForHerdrNvim: false });
+ 
++// The popup's diff (overview-git, props {tab, popup}): the tab's view in a
++// dialog, with no pane of its own and no ×. Esc closes the dialog (main.js).
++const popupPane = (p) => ({ tab: () => p.tab ?? null, closeButton: false, closesForHerdrNvim: false, popup: true });
++
+ // `p`: the copy's props, from its init.
+-export const panePlacement = (p) => (p?.own ? tabPane(p) : panelPane(p ?? {}));
++export const panePlacement = (p) => (p?.popup ? popupPane(p) : p?.own ? tabPane(p) : panelPane(p ?? {}));

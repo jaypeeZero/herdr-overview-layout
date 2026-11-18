@@ -1,0 +1,42 @@
+diff --git a/gitview/modes.js b/gitview/modes.js
+index 0f1cbd6..2030bf9 100644
+--- a/gitview/modes.js
++++ b/gitview/modes.js
+@@ -8,6 +8,7 @@
+ //   log: the history · notes: the review notes
+ 
+ import { div } from "gpui-kit";
++import { closeOverlay } from "herdr";
+ import { commitBox, filesHeader, subHeader } from "./chrome.js";
+ import { renderRow, rowSize } from "./listview.js";
+ import { COMMIT_ROW, commitRow, loadLog, logMove, openCommit, openLog, toggleLogFilter } from "./history.js";
+@@ -82,6 +83,7 @@ export const MODES = {
+       { caps: ["w"], label: "uncommitted / vs base", on: { w: (v, cx) => v.toggleScope(cx) } },
+       { caps: ["h", "right"], label: "fold / unfold a folder", on: { h: (v, cx) => v.fold(true, cx), left: (v, cx) => v.fold(true, cx), right: (v, cx) => v.fold(false, cx) } },
+       { caps: ["g", "G"], label: "first / last", on: { g: (v, cx) => v.edge(false, cx), G: (v, cx) => v.edge(true, cx) } },
++      { caps: ["escape"], label: "close", rank: 9, when: (v) => Boolean(v.place.overlay), on: { escape: (v) => { if (v.place.overlay) closeOverlay(v.place.overlay); } } },
+     ],
+   },
+   commit: {
+diff --git a/gitview/placement.js b/gitview/placement.js
+index 1de3ccd..0513d13 100644
+--- a/gitview/placement.js
++++ b/gitview/placement.js
+@@ -25,6 +25,7 @@ const PANEL = {
+   opensDiffPane: true,
+   closesForHerdrNvim: true,
+   takesKeyboard: false,
++  overlay: null,
+   frame: (e, t, focused) => e.rounded(10).overflow_hidden().border_1().border_color(focused ? t.accent : t.border),
+   cycle: () => new PanelCycle(),
+   // The keyboard and the app's focus together, the one way the app has for
+@@ -57,6 +58,9 @@ const tabList = (p) => ({
+   opensDiffPane: false,
+   closesForHerdrNvim: false,
+   takesKeyboard: true,
++  // overview-git's dialog, which Esc closes: Herdr sends a layout dialog's
++  // Esc to its blocks instead of closing it.
++  overlay: p.popup ? p.overlay ?? null : null,
+   showsFirstFile: true, // its pane opens with it: the first file shows at once
+   frame: (e) => e,
+   cycle: () => null,

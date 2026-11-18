@@ -1,0 +1,426 @@
+diff --git a/wingman/README.md b/wingman/README.md
+index 24fb9ec..13d27b4 100644
+--- a/wingman/README.md
++++ b/wingman/README.md
+@@ -6,6 +6,8 @@ A Herdr pane that shows the code changes coding agents make, Cursor-style: whole
+ 
+ - **Any agent.** When an agent in a space starts working, the mod snapshots the repo the agent started in (`snapshot.ps1` / `snapshot.sh`). Files that change while it works become reviewable. Your real git index, stash and branch are never touched.
+ - **Claude Code**, through its hooks (`hooks/wingman-hook.sh`). Every Edit/Write is reported with the file's exact content before the edit, so the review covers every repo Claude edits, not just the one it started in.
++- **Devin CLI**, through the same hooks: Devin loads the hooks in `~/.claude/settings.json`, so its `edit`, `write` and `notebook_edit` calls are reported too, and its prompt hook delivers rejection notes. Devin's events carry no content from before the edit, so a `PreToolUse` hook (`wingman-hook.sh pre`, matcher `^(edit|write|notebook_edit)$`) copies each file into `data/wingman/originals/<terminal>/` just before Devin's first edit of it, and the journal takes that copy as the original. A copy left over 10 minutes (an edit that never ran) is replaced. Without a copy, the snapshot capture supplies the original and the event only names the agent to credit (`credit.js`, waiting up to 60 s).
++- **In the background.** A zero-size layout block `{ "mod": "wingman", "props": { "background": true } }` draws nothing and only competes for the capture lease. While the shown layout has one, every space is captured, with or without a Wingman pane open (`background.js`).
+ 
+ When you reject a change, the agent that made it gets a short factual note on its next tool call or prompt: what was rejected and that the original lines are back. This keeps its picture of the file right. Turn it off in **Settings**. **Comment last rejection** (`ctrl-r`) sends your own comment with it. **Comment** (`ctrl-p`) sends an instruction about a change or the selected lines, such as "refactor this into a helper". It's typed into the agent's terminal as your message, waiting until the agent isn't mid-turn.
+ 
+diff --git b/wingman/background.js b/wingman/background.js
+new file mode 100644
+index 0000000..517e767
+--- /dev/null
++++ b/wingman/background.js
+@@ -0,0 +1,10 @@
++// A background copy: a zero-size layout block `{ "mod": "wingman", "props": { "background": true } }`.
++// While the shown layout has one, Wingman captures every space, with or without a Wingman
++// pane open. No Herdr imports, so node can test it.
++
++/** True when `node` (the shown layout, or any part of it) holds a background Wingman block. */
++export function hasBackgroundCopy(node) {
++  if (!node) return false;
++  if (node.content?.mod === "wingman" && node.content?.props?.background === true) return true;
++  return (node.children ?? []).some(hasBackgroundCopy);
++}
+diff --git b/wingman/background.test.js b/wingman/background.test.js
+new file mode 100644
+index 0000000..ffd1dcf
+--- /dev/null
++++ b/wingman/background.test.js
+@@ -0,0 +1,16 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { hasBackgroundCopy } from "./background.js";
++
++const block = (content) => ({ id: "x", type: "block", content });
++
++test("a layout with a background Wingman block anywhere in it has a background copy", () => {
++  const layout = { type: "row", children: [{ type: "column", children: [block({ mod: "wingman", props: { background: true } })] }] };
++  assert.equal(hasBackgroundCopy(layout), true);
++});
++
++test("a plain Wingman block or another mod's background block is not one", () => {
++  assert.equal(hasBackgroundCopy({ type: "row", children: [block({ mod: "wingman" })] }), false);
++  assert.equal(hasBackgroundCopy({ type: "row", children: [block({ mod: "dock-badge", props: { background: true } })] }), false);
++  assert.equal(hasBackgroundCopy(null), false);
++});
+diff --git b/wingman/credit.js b/wingman/credit.js
+new file mode 100644
+index 0000000..4284593
+--- /dev/null
++++ b/wingman/credit.js
+@@ -0,0 +1,31 @@
++// Who a captured change belongs to: only an agent whose hook reads Wingman's feedback can be
++// told that its change was rejected. No Herdr imports, so node can test it.
++
++/** Agents (AgentInfo.app) that run hooks/wingman-hook.sh: Claude Code through its settings,
++ *  Devin because it loads the same hooks from ~/.claude/settings.json. */
++export const HOOKED_APPS = new Set(["claude-code", "devin"]);
++
++/** How long a credit from an edit event waits for the capture to adopt its file. */
++export const PENDING_MS = 60_000;
++
++/** The one working agent's address when it can hear feedback; null with several working or none. */
++export function loneCredit(working) {
++  return working.length === 1 && HOOKED_APPS.has(working[0].app) ? working[0].address : null;
++}
++
++/**
++ * Applies credits that waited for the capture: `files` is a store's index.files, `pending`
++ * [{rel, terminal, as, at}]. An adopted file without an author takes the credit; an authored
++ * one keeps its author. Returns the new files, the credits still waiting, and whether any landed.
++ */
++export function settleCredits(files, pending, now) {
++  const out = { ...files };
++  const left = [];
++  let changed = false;
++  for (const p of pending) {
++    const f = out[p.rel];
++    if (f && !f.by) { out[p.rel] = { ...f, by: p.terminal, as: p.as }; changed = true; }
++    else if (!f && now - p.at < PENDING_MS) left.push(p);
++  }
++  return { files: out, pending: left, changed };
++}
+diff --git b/wingman/credit.test.js b/wingman/credit.test.js
+new file mode 100644
+index 0000000..24263ee
+--- /dev/null
++++ b/wingman/credit.test.js
+@@ -0,0 +1,37 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { loneCredit, settleCredits, PENDING_MS } from "./credit.js";
++
++test("a lone working Claude Code or Devin agent gets the credit", () => {
++  assert.equal(loneCredit([{ address: "t1", app: "claude-code" }]), "t1");
++  assert.equal(loneCredit([{ address: "t2", app: "devin" }]), "t2");
++});
++
++test("no credit when several agents work, or the one working has no Wingman hook", () => {
++  assert.equal(loneCredit([{ address: "t1", app: "claude-code" }, { address: "t2", app: "devin" }]), null);
++  assert.equal(loneCredit([{ address: "t3", app: "codex" }]), null);
++  assert.equal(loneCredit([]), null);
++});
++
++test("a waiting credit lands once the capture has adopted the file", () => {
++  const files = { "src/a.js": { baseline: "b1", created: false } };
++  const pending = [{ rel: "src/a.js", terminal: "t2", as: "/repo/src/a.js", at: 1000 }];
++  const r = settleCredits(files, pending, 2000);
++  assert.equal(r.changed, true);
++  assert.deepEqual(r.files["src/a.js"], { baseline: "b1", created: false, by: "t2", as: "/repo/src/a.js" });
++  assert.deepEqual(r.pending, []);
++});
++
++test("a file that already has an author keeps it", () => {
++  const files = { "src/a.js": { baseline: "b1", created: false, by: "t1", as: "/repo/src/a.js" } };
++  const r = settleCredits(files, [{ rel: "src/a.js", terminal: "t2", as: "/repo/src/a.js", at: 1000 }], 2000);
++  assert.equal(r.changed, false);
++  assert.equal(r.files["src/a.js"].by, "t1");
++  assert.deepEqual(r.pending, []);
++});
++
++test("a credit waits for a file not adopted yet, and is dropped after the wait runs out", () => {
++  const pending = [{ rel: "src/b.js", terminal: "t2", as: "/repo/src/b.js", at: 1000 }];
++  assert.deepEqual(settleCredits({}, pending, 1000 + PENDING_MS - 1).pending, pending);
++  assert.deepEqual(settleCredits({}, pending, 1000 + PENDING_MS).pending, []);
++});
+diff --git a/wingman/hooks/wingman-hook.sh b/wingman/hooks/wingman-hook.sh
+index e6b3e85..4bd3222 100644
+--- a/wingman/hooks/wingman-hook.sh
++++ b/wingman/hooks/wingman-hook.sh
+@@ -13,6 +13,26 @@ event="${1:-}"
+ dir="${HERDR_WINGMAN_DIR:-$HOME/.config/herdr-app/data/wingman}"
+ if [ -z "${HC_TERMINAL_ID:-}" ] || [ ! -d "$dir" ]; then cat >/dev/null; exit 0; fi
+ 
++if [ "$event" = pre ]; then
++  # PreToolUse on Devin's edit|write|notebook_edit: Devin's PostToolUse carries no content from
++  # before the edit, so the file is copied now, once per file until the mod takes it, as
++  # originals/<terminal>/<key>.path (the path) and <key>.orig (the content), or <key>.new.
++  path="$(sed -n -E 's/.*"(file_path|notebook_path)"[[:space:]]*:[[:space:]]*"([^"]*)".*/\2/p' | head -n 1)"
++  if [ -n "$path" ]; then
++    od="$dir/originals/$HC_TERMINAL_ID"
++    key="$(printf '%s' "$path" | cksum | cut -d' ' -f1)"
++    mkdir -p "$od"
++    # A copy still here after 10 minutes is from an edit that never ran (denied or failed).
++    if [ -n "$(find "$od" -name "$key.path" -mmin +10 2>/dev/null)" ]; then rm -f "$od/$key".*; fi
++    if [ ! -f "$od/$key.path" ]; then
++      if [ -f "$path" ]; then cp "$path" "$od/$key.orig.tmp" && mv "$od/$key.orig.tmp" "$od/$key.orig"
++      else : >"$od/$key.new"; fi
++      printf '%s' "$path" >"$od/$key.path"
++    fi
++  fi
++  exit 0
++fi
++
+ if [ "$event" = post ]; then
+   mkdir -p "$dir/events"
+   # The mod applies events in name order, and the first edit of a file sets its baseline,
+diff --git b/wingman/hooks/wingman-hook.test.sh b/wingman/hooks/wingman-hook.test.sh
+new file mode 100644
+index 0000000..e2e0217
+--- /dev/null
++++ b/wingman/hooks/wingman-hook.test.sh
+@@ -0,0 +1,35 @@
++#!/bin/sh
++# Behavior tests for wingman-hook.sh's `pre` mode: the copy of a file taken before an edit.
++# Run: sh wingman-hook.test.sh
++set -u
++hook="$(cd "$(dirname "$0")" && pwd)/wingman-hook.sh"
++tmp="$(mktemp -d)"
++trap 'rm -rf "$tmp"' EXIT
++export HERDR_WINGMAN_DIR="$tmp/data"
++mkdir -p "$HERDR_WINGMAN_DIR"
++fails=0
++check() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: expected [$3] got [$2]"; fails=$((fails + 1)); fi; }
++
++printf 'before\n' > "$tmp/a.txt"
++printf '{"tool_name":"edit","tool_input":{"file_path":"%s","old_string":"before"}}' "$tmp/a.txt" | HC_TERMINAL_ID=t9 sh "$hook" pre
++dir="$HERDR_WINGMAN_DIR/originals/t9"
++key="$(ls "$dir" | sed -n 's/\.path$//p' | head -n 1)"
++check "pre saves the path it was given" "$(cat "$dir/$key.path")" "$tmp/a.txt"
++check "pre saves the file as it was before the edit" "$(cat "$dir/$key.orig")" "before"
++
++printf 'changed\n' > "$tmp/a.txt"
++printf '{"tool_name":"edit","tool_input":{"file_path":"%s"}}' "$tmp/a.txt" | HC_TERMINAL_ID=t9 sh "$hook" pre
++check "a second edit keeps the first original" "$(cat "$dir/$key.orig")" "before"
++
++printf '{"tool_name":"write","tool_input":{"file_path":"%s","content":"x"}}' "$tmp/new.txt" | HC_TERMINAL_ID=t9 sh "$hook" pre
++newkey="$(grep -l "^$tmp/new.txt\$" "$dir"/*.path | sed 's/.*\///; s/\.path$//')"
++check "a file that does not exist yet is marked new" "$(ls "$dir/$newkey.new" 2>/dev/null | wc -l | tr -d ' ')" "1"
++
++touch -t 202001010000 "$dir/$key.path"
++printf '{"tool_name":"edit","tool_input":{"file_path":"%s"}}' "$tmp/a.txt" | HC_TERMINAL_ID=t9 sh "$hook" pre
++check "a copy left over 10 minutes (an edit that never ran) is replaced" "$(cat "$dir/$key.orig")" "changed"
++
++out="$(printf '{"tool_name":"edit","tool_input":{"file_path":"%s"}}' "$tmp/a.txt" | env -u HC_TERMINAL_ID sh "$hook" pre; echo "exit=$?")"
++check "outside Herdr, pre does nothing and exits 0" "$out" "exit=0"
++
++[ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
+diff --git a/wingman/journal.js b/wingman/journal.js
+index 5398163..ee32f12 100644
+--- a/wingman/journal.js
++++ b/wingman/journal.js
+@@ -4,9 +4,10 @@
+ // The first edit of a file sets its baseline from Claude's own `originalFile`, which is
+ // exactly what was on disk before the edit. Files outside any git repo are skipped.
+ import * as fs from "fs/promises";
+-import { readTextFile, writeTextFile, appHome, terminals } from "herdr";
++import { readTextFile, writeTextFile, appHome, terminals, exec } from "herdr";
+ import { Store, ensureDir } from "./store.js";
+ import { hostPath } from "./capture.js";
++import { settleCredits } from "./credit.js";
+ 
+ export const reviewDir = () => `${appHome()}/data/wingman`;
+ const SPACES = () => `${reviewDir()}/spaces.json`;
+@@ -17,6 +18,24 @@ export async function spaceRepos() {
+   return t ? JSON.parse(t) : {};
+ }
+ 
++const RECENT = () => `${reviewDir()}/recent.json`;
++
++/** Whether git ignores `path` in the repo at `root` (check-ignore exits 0 for an ignored path). */
++async function ignoredBy(root, path) {
++  const r = await exec("git", ["check-ignore", "-q", "--", path], { cwd: root, timeout: 5000 }).catch(() => null);
++  return r?.code === 0;
++}
++
++/** The repo each space's agents edited last: { "<space id>": "C:/dev/a" }. Other mods read it
++ *  (space-repos opens the Git popup there): an agent that started in a parent folder and edits
++ *  in a worktree has the worktree here, not its start folder. */
++async function setRecentRepos(recent) {
++  const before = await readTextFile(RECENT()), map = before ? JSON.parse(before) : {};
++  let changed = false;
++  for (const [space, root] of recent) if (map[space] !== root) { map[space] = root; changed = true; }
++  if (changed) await writeTextFile(RECENT(), JSON.stringify(map, null, 2) + "\n", before);
++}
++
+ async function addSpaceRepos(add) {
+   const before = await readTextFile(SPACES()), map = before ? JSON.parse(before) : {};
+   let changed = false;
+@@ -29,8 +48,38 @@ async function addSpaceRepos(add) {
+ 
+ const dirOf = (p) => p.slice(0, Math.max(0, p.lastIndexOf("/"))) || p;
+ 
++/**
++ * The copy the hook's `pre` mode took of `path` before `terminal` first edited it (Devin), read
++ * once and removed: { text, created }, or null when there is none.
++ */
++async function takeOriginal(terminal, path) {
++  const dir = `${reviewDir()}/originals/${terminal}`;
++  if (!path || !(await fs.exists(dir))) return null;
++  for (const name of (await fs.readdir(dir)).filter((n) => n.endsWith(".path"))) {
++    if ((await readTextFile(`${dir}/${name}`)) !== path) continue;
++    const key = name.slice(0, -".path".length);
++    const created = await fs.exists(`${dir}/${key}.new`);
++    const text = created ? "" : await readTextFile(`${dir}/${key}.orig`);
++    for (const ext of [".path", ".orig", ".new"]) await fs.unlink(`${dir}/${key}${ext}`).catch(() => {});
++    return text === null ? null : { text, created };
++  }
++  return null;
++}
++
+ export class Journal {
+-  constructor(log) { this.log = log; this.stores = new Map(); this.failures = new Map(); }
++  constructor(log) { this.log = log; this.stores = new Map(); this.failures = new Map(); this.pending = new Map(); }
++
++  /** Hands waiting credits to files the capture has adopted since (see `apply`). */
++  async settle() {
++    for (const [dir, list] of this.pending) {
++      const indexPath = `${dir}/index.json`, before = await readTextFile(indexPath);
++      const index = before ? JSON.parse(before) : { version: 1, files: {} };
++      const r = settleCredits(index.files, list, Date.now());
++      if (r.changed) await writeTextFile(indexPath, JSON.stringify({ ...index, files: r.files }, null, 2) + "\n", before);
++      if (r.pending.length) this.pending.set(dir, r.pending);
++      else this.pending.delete(dir);
++    }
++  }
+ 
+   /** The store for the repo that holds `path`'s folder, cached by folder; null outside git. */
+   async storeFor(folder) {
+@@ -40,11 +89,13 @@ export class Journal {
+ 
+   /** Processes every pending event file in order, then removes it. Returns files adopted. */
+   async drain() {
++    await this.settle();
+     const dir = `${reviewDir()}/events`;
+     if (!(await fs.exists(dir))) return 0;
+     const names = (await fs.readdir(dir)).filter((n) => n.endsWith(".json")).sort();
+     let adopted = 0;
+     const spaces = [];
++    const recent = new Map(); // space -> the repo of the file its agents edited last
+     for (const name of names) {
+       const path = `${dir}/${name}`;
+       let done = true;
+@@ -55,7 +106,10 @@ export class Journal {
+           const space = terminals().find((t) => t.address === terminal)?.labels?.["herdr.space"] ?? null;
+           const r = await this.apply(event, terminal);
+           this.log(`hook ${terminal} ${event?.tool_name} ${event?.tool_input?.file_path ?? ""} -> ${r?.added ? "added" : r ? "already reviewed" : "not in a repo"}`);
+-          if (r && space) spaces.push([space, r.root]);
++          // A file git ignores (an agent's notes, a cache) is still reviewed, but doesn't make its
++          // repo one of the space's: every space's agents write such files into the same repos.
++          const edited = hostPath(event?.tool_input?.file_path ?? event?.tool_input?.notebook_path);
++          if (r && space && !(edited && (await ignoredBy(r.root, edited)))) { spaces.push([space, r.root]); recent.set(space, r.root); }
+           if (r?.added) adopted++;
+           // Claude's own folder belongs to the space too, even before it edits there.
+           const cwd = hostPath(event.cwd);
+@@ -73,6 +127,7 @@ export class Journal {
+       else break; // keep order: later events for the same file must wait
+     }
+     if (spaces.length) await addSpaceRepos(spaces);
++    if (recent.size) await setRecentRepos(recent);
+     return adopted;
+   }
+ 
+@@ -86,20 +141,31 @@ export class Journal {
+     const rel = file.slice(store.root.length + 1);
+     if (!rel || file.slice(0, store.root.length).toLowerCase() !== store.root.toLowerCase()) return null;
+     const res = event.tool_response ?? {};
+-    const created = res.type === "create";
+-    const original = created ? "" : res.originalFile;
+-    // Write on a very large file reports no originalFile; generic capture covers those.
+-    if (typeof original !== "string") { this.log(`no original for ${file}; left to capture`); return { root: store.root }; }
+-
++    let created = res.type === "create";
++    let original = created ? "" : res.originalFile;
+     const indexPath = `${store.dir}/index.json`, before = await readTextFile(indexPath);
+     const index = before ? JSON.parse(before) : { version: 1, files: {} };
+     if (index.files[rel]) {
++      await takeOriginal(terminal, asSeen); // already reviewed: its first original stands
+       if (!index.files[rel].by) {
+         Object.assign(index.files[rel], { by: terminal, as: asSeen });
+         await writeTextFile(indexPath, JSON.stringify(index, null, 2) + "\n", before);
+       }
+       return { root: store.root };
+     }
++    // Devin's edits report no originalFile: the hook's `pre` copy stands in. Without one (Claude's
++    // Write on a very large file), the capture adopts the file from its snapshot, and the
++    // credit waits for it in `settle`.
++    if (typeof original !== "string") {
++      const pre = await takeOriginal(terminal, asSeen);
++      if (pre) ({ text: original, created } = pre);
++    }
++    if (typeof original !== "string") {
++      const list = this.pending.get(store.dir) ?? [];
++      this.pending.set(store.dir, [...list, { rel, terminal, as: asSeen, at: Date.now() }]);
++      this.log(`no original for ${file}; left to capture, credit waits for ${terminal}`);
++      return { root: store.root };
++    }
+     await ensureDir(`${store.dir}/baselines`);
+     const name = `c${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.txt`;
+     await writeTextFile(`${store.dir}/baselines/${name}`, original, null);
+diff --git a/wingman/main.js b/wingman/main.js
+index 853a9b3..80b374d 100644
+--- a/wingman/main.js
++++ b/wingman/main.js
+@@ -9,7 +9,7 @@
+ // never overwrites someone else's edit: the view reports it and reloads.
+ import { View, div } from "gpui-kit";
+ import { v_flex, h_flex, Scrollbar, v_virtual_list, VirtualListScrollHandle, TextareaState, Textarea } from "gpui-base";
+-import { theme, settings, props, readTextFile, writeTextFile, panes, spaces, agents, terminals, appHome, exec, hc, openOverlay, closeOverlay, nextCommand, run } from "herdr";
++import { theme, settings, props, readTextFile, writeTextFile, panes, spaces, agents, terminals, appHome, exec, hc, openOverlay, closeOverlay, nextCommand, run, layout } from "herdr";
+ import { rows as buildRows, acceptAt, rejectAt, acceptAll, rejectAll, partialAt } from "./model.js";
+ import { Store, norm } from "./store.js";
+ import { highlight, highlightLines, languageOf, color } from "./highlight.js";
+@@ -19,6 +19,8 @@ import { merge3, diffHunks, changedRanges, mapLine } from "./merge.js";
+ import { buildTree, flatten, parents } from "./tree.js";
+ import { splitLines } from "./model.js";
+ import { Journal, spaceRepos, queueFeedback, withdrawFeedback, queuePrompt, drainOutbox, loadSettings, saveSettings } from "./journal.js";
++import { loneCredit } from "./credit.js";
++import { hasBackgroundCopy } from "./background.js";
+ 
+ const ROW = 20, GUTTER = 58, BTN_W = 110, BTN_GAP = 6, BUTTONS = 3; // Reject, Accept, Prompt
+ // Agents count as working while they are in a turn, including while blocked on a question.
+@@ -53,8 +55,9 @@ function agentFolders(space) {
+     ?? terminals().find((t) => t.address === a.address)?.cwd)).filter(Boolean);
+ }
+ 
+-/** Spaces that hold a Wingman pane. */
++/** Spaces that hold a Wingman pane; every space while the layout has a background copy. */
+ function reviewSpaces() {
++  if (hasBackgroundCopy(layout())) return spaces();
+   const tabs = new Set(panes().filter((p) => p.mod === "wingman").map((p) => p.tab));
+   return spaces().filter((s) => s.tabs.some((t) => tabs.has(t.id)));
+ }
+@@ -76,6 +79,14 @@ export default class Review extends View {
+     // Opened as a popup (reason or follow-up prompt): a small form, none of the pane's work.
+     if (props()?.form) return this.initForm(cx);
+     this.id = Math.random().toString(36).slice(2);
++    // A background copy draws nothing and takes no commands: it only competes for the capture lease.
++    if (props()?.background) {
++      this.background = true;
++      this.captures = new Map();
++      cx.timer.every(500, (cx) => this.lead(cx));
++      cx.timer.every(3000, (cx) => this.collectAll(cx));
++      return;
++    }
+     this.settings = { autoNote: true, editNote: true, autosave: true, autosaveDelay: 0 };
+     this.editNotes = new Map(); // file key -> the edit note last queued for it
+     // Q48: Review (tabs are changed files) or Edit (file tree, tabs for changed and opened files).
+@@ -201,10 +212,10 @@ export default class Review extends View {
+           this.captures.set(sp.id, c);
+         }
+         const working = agents().filter((a) => a.space === sp.id && ACTIVE.has(a.status)), active = working.length > 0;
+-        // Credit captured edits to the working agent when it is a lone Claude: its hook delivers
+-        // rejection feedback even for edits made through Bash. Kept until the next turn starts,
+-        // so the last pass after the agent stops is credited too.
+-        if (active) c.by = working.length === 1 && working[0].app === "claude-code" ? working[0].address : null;
++        // Credit captured edits to the working agent when it is a lone Claude or Devin: its hook
++        // delivers rejection feedback even for edits made through a shell. Kept until the next
++        // turn starts, so the last pass after the agent stops is credited too.
++        if (active) c.by = loneCredit(working);
+         if (active !== c.active) {
+           c.active = active; log(`${sp.name}: agent ${active ? "working" : "stopped"} (${c.capture.store.root})`);
+           if (active) await this.collect(c, cx, true);
+@@ -1517,6 +1528,7 @@ export default class Review extends View {
+   }
+ 
+   render() {
++    if (this.background) return div();
+     if (this.form?.form === "menu") return this.renderMenu();
+     if (this.form?.form === "settings") return this.renderSettings();
+     if (this.form) return this.renderForm();

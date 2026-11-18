@@ -1,0 +1,6 @@
+# Herdr writes these into every mod folder on start
+jsconfig.json
+*.d.ts
+# install.sh's fetched upstreams
+.cache/
+.DS_Store
