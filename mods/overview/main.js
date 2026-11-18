@@ -194,6 +194,7 @@ export default class Overview extends View {
           .child(svg("mods/overview/trash.svg").size(12)))
         .when(space.active, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child("here")))
         .when(Boolean(longest), (el) => el.child(div().flex_none().text_size(11).text_color(t.working).child(longest))))
+      .when(Boolean(this.prs?.[space.id]), (el) => el.child(this.prLine(t, space, this.prs[space.id])))
       .when(Boolean(progress), (el) => el.child(h_flex().px(8).gap(6).items_start().text_size(11.5)
         .child(div().flex_none().text_color(t.dim).child("▸"))
         .child(div().flex_1().min_w(0).text_color(t.muted).child(progress.text))
@@ -202,6 +203,17 @@ export default class Overview extends View {
       .child(rows.length
         ? v_flex().gap(1).children(rows.map((row) => this.agentRow(t, space, row)))
         : div().px(8).text_size(12).text_color(t.dim).child("no agents"));
+  }
+
+  // The card's PR line: what it waits on, else its last news. A click opens the PR.
+  prLine(t, space, pr) {
+    const text = pr.text ? `PR #${pr.status.number} · ${pr.text}` : pr.last ?? `PR #${pr.status.number}`;
+    return h_flex().id(`ov-pr-${space.id}`).px(8).py(2).gap(6).items_start().rounded(5).text_size(11.5).cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); if (pr.status.url) cx.open_url(pr.status.url); })
+      .child(svg("mods/workspace-chrome/git-compare.svg").size(12).flex_none().text_color(pr.waiting ? t.accent : t.dim))
+      .child(div().flex_1().min_w(0).text_color(pr.waiting ? t.foreground : t.muted).child(text));
   }
 
   // The card's "close it?" strip: Close ends the space's terminals, its agents included.
@@ -226,7 +238,7 @@ export default class Overview extends View {
 
   // One lane: its title and count, then its cards (a column of them, or a row).
   lane(t, lane, lanesIndex, flat, keys, cfg, now) {
-    const color = lane.id === "idle" ? t.dim : t[lane.id];
+    const color = lane.id === "idle" ? t.dim : lane.id === "waiting" ? t.accent : t[lane.id];
     const header = h_flex().flex_none().gap(8).items_center().px(4)
       .child(div().w(8).h(8).rounded(4).bg(color))
       .child(div().text_size(12).font_semibold().text_color(lane.spaces.length ? t.foreground : t.dim).child(lane.title))
@@ -252,7 +264,9 @@ export default class Overview extends View {
     const t = theme();
     const now = Date.now();
     const cfg = settingsOf();
-    const lanes = lanesOf(spaces());
+    const prs = shared("space-repos.prs") ?? {}; // written by space-repos' background copy
+    this.prs = prs;
+    const lanes = lanesOf(spaces(), (id) => Boolean(prs[id]?.waiting));
     const flat = lanes.flatMap((l) => l.spaces);
     this.agentList = agents();
     this.terminalList = terminals();

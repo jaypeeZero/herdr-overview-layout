@@ -8,18 +8,27 @@
 //                `current` is the repo the space's agents edited last (Wingman's recent.json),
 //                else the one with the newest tracked change (a changed file's time, else its
 //                last commit's): the agent's worktree, not the folder its chat started in. The
-//                Git popup and the lazygit key open that repo.
+//                Git popup and the lazygit key open that repo. Every 90 s it also reads each
+//                space's PR on that repo's branch (gh) into shared "space-repos.prs", and
+//                announces a review landing or checks finishing.
 //   (none)       the sidebar panel, drawn from what the background copy published.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { spaces, agents, terminals, exec, theme, home, appHome, readTextFile, openOverlay, settings, props, shared, setShared, checking } from "herdr";
+import * as fs from "fs/promises";
+import { spaces, agents, terminals, exec, hc, notify, theme, home, appHome, readTextFile, writeTextFile, openOverlay, settings, props, shared, setShared, checking } from "herdr";
 import { candidateFolders, parseStatus, repoName, changedPaths, newestTime, pickCurrent } from "./repos.js";
+import { PR_FIELDS, prStatus, isWaiting, waitingText, prEvents, eventText, lastNews } from "./prs.js";
 
 const REFRESH_MS = 8_000;
 const NARROW_PX = 160; // the collapsed sidebar: changed counts only
 const STAT_MAX = 40; // changed files whose times are read, per repo
 const KEY = "space-repos.byspace";
+// Each space's PR on its current repo's branch: {[space]: {status, waiting, text, last}}. The
+// Overview reads it for the Waiting on others lane and the card's PR line.
+const PR_KEY = "space-repos.prs";
+const PR_MS = 90_000;
+const SETTINGS_KEY = "overview-layout.settings";
 // The Git popup, given a repo to show instead of the space's current one.
 const openChanges = (root) => openOverlay({ mod: "overview-git", kind: "window", width: 2, height: 2, frame: "none", props: { root } });
 
@@ -59,8 +68,70 @@ export default class SpaceRepos extends View {
     if (!this.background || checking()) return;
     this.space = null;
     this.at = 0;
+    this.nudges = new Map(); // space -> the message its agent gets once it is idle
     cx.timer.every(1000, (cx) => this.tick(cx));
     this.tick(cx);
+    cx.timer.every(PR_MS, () => this.watchPrs());
+    cx.timer.after(5000, () => this.watchPrs());
+  }
+
+  // Every space's PR: the branch of its current repo (the one shown since start, else the one its
+  // agents edited last), through gh. No PR, no gh, or no login: that space has none. What changed
+  // since the last look (kept in shared state, so a review that landed while Herdr was closed is
+  // news once) is announced.
+  async watchPrs() {
+    if (this.prBusy) return;
+    this.prBusy = true;
+    try {
+      const recentText = await readTextFile(`${appHome()}/data/wingman/recent.json`).catch(() => null);
+      const recent = recentText ? JSON.parse(recentText) : {};
+      const byspace = shared(KEY) ?? {}, before = shared(PR_KEY) ?? {}, after = {};
+      for (const space of spaces()) {
+        const root = byspace[space.id]?.current ?? recent[space.id] ?? null;
+        const branch = root ? (await git(["branch", "--show-current"], root))?.trim() : null;
+        if (!branch) continue;
+        const r = await run("gh", ["pr", "view", branch, "--json", PR_FIELDS], root);
+        if (r?.code !== 0) continue;
+        let status;
+        try { status = prStatus(JSON.parse(r.stdout)); } catch { continue; }
+        const events = prEvents(before[space.id]?.status ?? null, status);
+        for (const e of events) await this.announce(space, status, e);
+        after[space.id] = {
+          status, waiting: isWaiting(status), text: waitingText(status),
+          last: events.length ? eventText(status.number, events.at(-1)) : before[space.id]?.last ?? lastNews(status),
+        };
+      }
+      setShared(PR_KEY, after);
+      await this.deliverNudges();
+    } finally {
+      this.prBusy = false;
+    }
+  }
+
+  // A review landed or checks finished: a toast (click: go to the space), a Progress line from
+  // GitHub, and, when the settings say so, a message for the space's agent.
+  async announce(space, status, e) {
+    const text = eventText(status.number, e);
+    const bad = e.state === "CHANGES_REQUESTED" || (e.kind === "checks" && e.failed);
+    notify({ title: space.name, body: text, level: bad ? "warning" : "success", action: { name: "space.select", args: { id: space.id } } });
+    const inbox = `${appHome()}/data/space-log/inbox`;
+    await fs.mkdir(inbox, { recursive: true }).catch(() => {});
+    const id = `${Date.now()}-github-${status.number}-${Math.random().toString(36).slice(2, 6)}`;
+    await writeTextFile(`${inbox}/${id}.json`, JSON.stringify({ id, at: Date.now(), space: space.id, who: "GitHub", text }), null).catch(() => {});
+    if (shared(SETTINGS_KEY)?.nudgeAgent) this.nudges.set(space.id, `${text}. Read the review with: gh pr view ${status.number} --comments`);
+  }
+
+  // A message waits for its space's lead agent to be idle (hc send --if idle exits 10 otherwise),
+  // so it never lands in the middle of a turn; it is tried again on the next look.
+  async deliverNudges() {
+    for (const [space, text] of this.nudges) {
+      const parents = new Map(terminals().map((t) => [t.address, t.parent]));
+      const mine = agents().filter((a) => a.space === space);
+      const lead = mine.find((a) => !mine.some((b) => b.address === parents.get(a.address))) ?? mine[0];
+      if (!lead) { this.nudges.delete(space); continue; }
+      const r = await hc(["send", "--if", "idle", lead.address, text]).catch(() => null);
+      if (r?.code === 0) this.nudges.delete(space);
+    }
   }
 
   async tick(cx) {

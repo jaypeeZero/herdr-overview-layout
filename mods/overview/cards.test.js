@@ -100,18 +100,32 @@ test("short paths start at ~ inside home", () => {
   assert.equal(shortPath(null, "/home/zz"), "");
 });
 
-test("lanes group spaces by status: needs you, working, done, then idle, each in sidebar order", () => {
+test("lanes group spaces by status: needs you, working, waiting on others, done, then idle, each in sidebar order", () => {
   const lanes = lanesOf([space("d", 3, "done"), space("w", 1, "working"), space("b", 2, "blocked"), space("q", 4, null), space("w0", 0, "working"), space("i", 5, "idle")]);
   assert.deepEqual(lanes.map((l) => [l.id, l.title, l.spaces.map((s) => s.id)]), [
     ["blocked", "Needs you", ["b"]],
     ["working", "Working", ["w0", "w"]],
+    ["waiting", "Waiting on others", []],
     ["done", "Done", ["d"]],
     ["idle", "Idle", ["q", "i"]],
   ]);
 });
 
+test("a done or idle space whose PR waits on someone is waiting on others", () => {
+  const waiting = new Set(["d", "i"]);
+  const lanes = lanesOf([space("d", 0, "done"), space("i", 1, "idle"), space("q", 2, null)], (id) => waiting.has(id));
+  assert.deepEqual(lanes.find((l) => l.id === "waiting").spaces.map((s) => s.id), ["d", "i"]);
+  assert.deepEqual(lanes.find((l) => l.id === "idle").spaces.map((s) => s.id), ["q"]);
+});
+
+test("a space that needs you or is working stays in that lane while its PR waits", () => {
+  const lanes = lanesOf([space("b", 0, "blocked"), space("w", 1, "working")], () => true);
+  assert.deepEqual(lanes.find((l) => l.id === "waiting").spaces, []);
+  assert.deepEqual(lanes.find((l) => l.id === "blocked").spaces.map((s) => s.id), ["b"]);
+});
+
 test("with no spaces every lane is still there, empty", () => {
-  assert.deepEqual(lanesOf([]).map((l) => l.spaces.length), [0, 0, 0, 0]);
+  assert.deepEqual(lanesOf([]).map((l) => l.spaces.length), [0, 0, 0, 0, 0]);
 });
 
 const lanes3 = [{ spaces: ["a", "b", "c"] }, { spaces: [] }, { spaces: ["d"] }, { spaces: ["e", "f"] }];

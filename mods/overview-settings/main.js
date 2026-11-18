@@ -8,7 +8,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { closeOverlay, layout, props, run, setShared, shared, theme } from "herdr";
 
 const SETTINGS_KEY = "overview-layout.settings";
-const DEFAULTS = { lanes: "columns", hideEmpty: false, progress: true, progressIn: "sidebar", repos: true, wingman: true };
+const DEFAULTS = { lanes: "columns", hideEmpty: false, progress: true, progressIn: "sidebar", repos: true, wingman: true, nudgeAgent: false };
 
 function findNode(node, id) {
   if (node?.id === id) return node;
@@ -71,6 +71,9 @@ export default class OverviewSettings extends View {
           // The left panel showing Progress has no button left to close it with.
           if (v === "sidebar" && findNode(layout(), "panel-body")?.active === "progress") run("layout.hide", { id: "panel" });
         })))
+      .child(section("Pull requests"))
+      .child(row("set-nudge", "Tell the agent when a review lands", "Once the space's agent is idle, it gets the review's first line and how to read it. A toast and a Progress line come either way.",
+        toggle("set-nudge-toggle", cfg.nudgeAgent, (on, cx) => this.set("nudgeAgent", on, cx))))
       .child(section("Sidebar"))
       .child(row("set-repos", "Repos panel", "The repos this space's agents work in, under its agents.",
         nodeToggle("set-repos-toggle", "repos", "space-repos")))

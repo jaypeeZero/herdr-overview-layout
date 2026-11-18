@@ -212,6 +212,7 @@ if [ "$(readlink "$BIN_DIR/space-log" 2>/dev/null)" != "$HOME_DIR/mods/space-log
   say "linked $BIN_DIR/space-log"
 fi
 command -v lazygit >/dev/null 2>&1 || say "note: ⌘G opens lazygit, which isn't installed (brew install lazygit)"
+command -v gh >/dev/null 2>&1 || say "note: pull request tracking (the Waiting on others lane, review alerts) needs gh, logged in (brew install gh; gh auth login)"
 
 # 4. Agent settings: checked, never changed.
 claude=$HOME/.claude/settings.json
@@ -224,6 +225,8 @@ has "$claude" "prompt # herdr-wingman-hook" || missing="$missing Wingman UserPro
 has "$claude" "space-log/bin/space-log" || missing="$missing space-log SessionStart,"
 if [ -n "$missing" ]; then
   say "Claude Code settings lack:${missing%,}. Merge them from hooks/claude-settings.hooks.json into $claude (Devin CLI reads the same file)."
+  [ "$HOME_DIR" = "$HOME/.config/herdr-app" ] ||
+    say "those hook commands name \$HOME/.config/herdr-app: write $HOME_DIR in its place"
 fi
 has "$claude" "Bash(space-log" || say "Claude Code: add \"Bash(space-log *)\" to permissions.allow in $claude, or approve space-log once per session"
 has "$HOME/.config/devin/config.json" "Exec(space-log)" || say "Devin CLI: add \"Exec(space-log)\" to permissions.allow in ~/.config/devin/config.json, or approve it once per session"

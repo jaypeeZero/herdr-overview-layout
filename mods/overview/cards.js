@@ -11,13 +11,22 @@ export function orderSpaces(spaces) {
 const LANES = [
   { id: "blocked", title: "Needs you" },
   { id: "working", title: "Working" },
+  { id: "waiting", title: "Waiting on others" },
   { id: "done", title: "Done" },
   { id: "idle", title: "Idle" },
 ];
 
-/** The Overview's lanes, always all four, each with its spaces in sidebar order; a space with no status is idle. */
-export function lanesOf(spaces) {
-  const laneOf = (s) => (LANES.some((l) => l.id === s.status) ? s.status : "idle");
+/**
+ * The Overview's lanes, always all five, each with its spaces in sidebar order; a space with no
+ * status is idle. `waitsOnOthers(spaceId)`: whether its PR waits on a review or on checks; such a
+ * space that is done or idle is waiting on others instead (needing you or working comes first).
+ */
+export function lanesOf(spaces, waitsOnOthers = () => false) {
+  const laneOf = (s) => {
+    if (s.status === "blocked" || s.status === "working") return s.status;
+    if (waitsOnOthers(s.id)) return "waiting";
+    return s.status === "done" ? "done" : "idle";
+  };
   const ordered = [...spaces].sort((a, b) => a.index - b.index);
   return LANES.map((l) => ({ ...l, spaces: ordered.filter((s) => laneOf(s) === l.id) }));
 }

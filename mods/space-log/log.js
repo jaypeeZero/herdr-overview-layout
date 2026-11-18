@@ -32,6 +32,7 @@ export function latestOf(entries) {
 /** Who wrote an item: "you", a helper's name, the agent's program, or the bare terminal. */
 export function whoOf(item, { agents, terminals }) {
   if (item.you) return "you";
+  if (item.who) return item.who; // a line a mod writes for an outside source (GitHub)
   const t = terminals.find((x) => x.address === item.terminal);
   if (t?.name) return t.name;
   return agents.find((a) => a.address === item.terminal)?.program?.name ?? item.terminal;

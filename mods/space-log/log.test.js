@@ -53,6 +53,10 @@ test("who wrote a line: you, the helper's name, or the agent's program", () => {
   assert.equal(whoOf({ terminal: "t9" }, { agents: [], terminals: [] }), "t9");
 });
 
+test("a line a mod writes for an outside source names that source", () => {
+  assert.equal(whoOf({ who: "GitHub", space: "s1" }, { agents: [], terminals: [] }), "GitHub");
+});
+
 test("clock shows the time for today's lines and the date for older ones", () => {
   const now = new Date(2026, 10, 17, 15, 0).getTime();
   assert.equal(clock(new Date(2026, 10, 17, 9, 5).getTime(), now), "09:05");

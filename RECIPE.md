@@ -6,7 +6,7 @@ A Herdr desktop layout for working story by story: each space is one story with 
 
 ## Install
 
-Needs the Herdr app (0.1.16 or later; started once, so its home exists), `git`, `jq`, `curl`, `tar`, `rsync`, and `herdr-app` on `PATH`. ⌘G also needs `lazygit`.
+Needs the Herdr app (0.1.16 or later; started once, so its home exists), `git`, `jq`, `curl`, `tar`, `rsync`, and `herdr-app` on `PATH`. ⌘G also needs `lazygit`; pull request tracking needs `gh`, logged in.
 
 ```sh
 git clone <this repo> ~/code/herdr-overview-layout
@@ -26,7 +26,7 @@ Left to right:
 - **Right panel** (hidden until asked, 560 px): Markdown, the space's Markdown files.
 - **Tab bar** across the top: a sidebar button (only while the sidebar is hidden), Overview, the space's tabs, `+`, then Files, Wingman, (Progress), Git, Walkthrough, Markdown, Postgres, and a gear.
 
-The **Overview** (⌘⇧O) is a dialog of cards, one per space, in four lanes: Needs you, Working, Done, Idle. A card shows its letter key, color, name, how long it has been working, its newest Progress line, and its agents. A pen renames the space in place, a bin closes it after a confirm on the card, and **New space** (bottom right) names and starts one.
+The **Overview** (⌘⇧O) is a dialog of cards, one per space, in five lanes: Needs you, Working, Waiting on others, Done, Idle. A card shows its letter key, color, name, how long it has been working, its pull request (what it waits on, else its latest review), its newest Progress line, and its agents. A pen renames the space in place, a bin closes it after a confirm on the card, and **New space** (bottom right) names and starts one.
 
 ## How it behaves
 
@@ -37,8 +37,9 @@ The **Overview** (⌘⇧O) is a dialog of cards, one per space, in four lanes: N
 - Wingman: every file an agent edits, one at a time, with its diff, from Claude Code and Devin. It records in the background while its panel is closed. A rejection's note reaches the agent on its next prompt.
 - Git popup (⌘⇧G, Git, or a repo click): gitview's file list and diff in a 0.9 × 0.9 dialog, on the repo the space's agents edited last (an agent started in a parent folder that works in a worktree gets the worktree). S stages or unstages the hunk under the cursor. Esc closes it.
 - ⌘G: lazygit beside the focused pane, in that same repo.
+- Pull requests: every 90 s, `gh pr view <branch>` on each space's current repo. A space that is done or idle while its PR waits on a requested review or on running checks moves to Waiting on others. When a review lands or checks finish: a toast (click: go to that space), a Progress line from "GitHub", and, if Settings turns it on, a message to the space's lead agent once it is idle (`hc send --if idle`). A review that landed while Herdr was closed is announced once on the next start. Clicking the card's PR line opens the PR.
 - Markdown (⌘⇧M): the right panel; its list follows the shown space.
-- Settings (the gear): lanes as columns or rows; hide empty lanes; the progress line on cards; Progress in the sidebar or behind a panel button; the Repos section; Wingman recording in the background; the tour. Settings live in shared state, not the layout file, so an update can't reset them.
+- Settings (the gear): lanes as columns or rows; hide empty lanes; the progress line on cards; Progress in the sidebar or behind a panel button; telling the agent when a review lands (off by default); the Repos section; Wingman recording in the background; the tour. Settings live in shared state, not the layout file, so an update can't reset them.
 - Tour: opens once on the first start (until `data/overview-layout/toured` exists), and again from Settings. It dims everything but one area per step and opens the panels it talks about.
 
 ## Built from
@@ -65,7 +66,7 @@ Mods in this repo: `overview` (cards, lanes, the home view, the agents section, 
 
 Upstream mods (`upstream.lock.json`): `wingman` (jbped/herdr-mods), gitview's `gitview`, `gitview-diff`, `gitview-ask`, `gitview-agents`, `gitview-keys` (ChmaraX/herdr-gitview v0.6.0 release, with its prebuilt `herdr-gitview` binary), `markdown-panel` (jlopezlira/herdr-kanso), `better-files` (munza/herdr-mods), `walkthrough` (dmazlum/herdr-walkthrough), `pg` (iankressin/herdr-postgres-notebook). Herdr's own `workspace-chrome`, `pane`, and `workspace-status` come with the app.
 
-Shared state keys: `overview-layout.settings`, `space-repos.byspace`, `space-log.latest`, `gitview.popup`. Files: `data/space-log/`, `data/wingman/recent.json`, `data/overview-layout/toured`.
+Shared state keys: `overview-layout.settings`, `space-repos.byspace`, `space-repos.prs`, `space-log.latest`, `gitview.popup`. Files: `data/space-log/`, `data/wingman/recent.json`, `data/overview-layout/toured`.
 
 ## The patches
 
