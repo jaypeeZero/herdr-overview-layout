@@ -5,7 +5,7 @@
 # --update-layout names it.
 #
 #   ./install.sh [--home DIR] [--bin-dir DIR] [--link] [--replace MOD]... [--update-layout] [--skip-check]
-#   ./install.sh --uninstall [--home DIR]
+#   ./install.sh --uninstall [--home DIR] [--yes]
 #
 #   --home DIR        the Herdr app home (default: $HERDR_APP_HOME, else ~/.config/herdr-app)
 #   --bin-dir DIR     where the space-log command is linked (default: ~/.local/bin)
@@ -16,6 +16,7 @@
 #   --update-layout   replace layouts/overview-layout.json even if it is already there
 #   --uninstall       remove everything the manifest records and restore what --replace
 #                     or --update-layout moved aside
+#   --yes             with --uninstall: remove without asking
 #   --skip-check      install without running herdr-app check (for when its checker process
 #                     won't start; Herdr still reports a broken mod in `herdr-app status`)
 #
@@ -25,12 +26,12 @@
 #      upstream.lock.json pins (cached in .cache/), applies our patch to it (patches/),
 #      and stages every mod
 #   2. stops without changing the home when a mod name is taken by something the
-#      manifest (<home>/data/overview-layout/manifest.json) does not record, or the
+#      manifest (<Herdr home>/data/overview-layout/manifest.json) does not record, or the
 #      space-log path holds a file, a folder, or a link that is not this layout's
 #   3. checks every mod with `herdr-app check`, before anything in the Herdr home
 #      changes
 #   4. places the mods, recording each in the manifest; a --replace'd mod waits in
-#      <home>/.overview-layout-backup/<time>/
+#      <Herdr home>/.overview-layout-backup/<time>/
 #   5. places the layout file and the space-log link, and binds the
 #      layout:overview-layout keys section unless the person already has one, which is
 #      kept and not recorded
@@ -41,7 +42,7 @@ set -eu
 REPO=$(cd "$(dirname "$0")" && pwd)
 HOME_DIR=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 BIN_DIR=$HOME/.local/bin
-LINK= UPDATE_LAYOUT= SKIP_CHECK= REPLACES= UNINSTALL=
+LINK= UPDATE_LAYOUT= SKIP_CHECK= REPLACES= UNINSTALL= YES= DATA_CREATED=
 usage_die() { printf 'install: %s needs %s\n' "$1" "$2" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case $1 in
@@ -51,8 +52,9 @@ while [ $# -gt 0 ]; do
     --link) LINK=1 ;;
     --update-layout) UPDATE_LAYOUT=1 ;;
     --uninstall) UNINSTALL=1 ;;
+    --yes) YES=1 ;;
     --replace) [ $# -ge 2 ] || usage_die "$1" "a mod name"; REPLACES="$REPLACES $2"; shift ;;
-    -h|--help) sed -n '2,38p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
     *) echo "install: unknown argument $1" >&2; exit 2 ;;
   esac
   shift
@@ -82,7 +84,7 @@ CLAUDE_ALLOW_MATCH='Bash(space-log'
 DEVIN_ALLOW_RULE='Exec(space-log)'
 manifest() {
   if [ -f "$MANIFEST" ]; then cat "$MANIFEST"
-  else jq -n '{version:1,mods:{},layout:{placed:false,replaced:null},keys:null,bin:null}'
+  else jq -n '{version:1,mods:{},layout:{placed:false,replaced:null},keys:null,bin:null,data_created:false}'
   fi
 }
 mf_write() {
@@ -97,6 +99,7 @@ points_at_command() { [ -L "$1" ] && [ "$(readlink "$1")" = "$BIN_TARGET" ]; }
 bin_recorded() { manifest | jq -e --arg b "$1" '.bin == $b' >/dev/null; }
 keys_unrecorded() { manifest | jq -e '.keys == null' >/dev/null; }
 keys_section_current() { jq -e --arg s "$KEYS_SECTION" --slurpfile ours "$REPO/keys.json" '.[$s] == $ours[0][$s]' "$KEYS" >/dev/null 2>&1; }
+keys_usable() { jq -e 'type == "object"' "$KEYS" >/dev/null 2>&1; }
 in_list() { case " $1 " in *" $2 "*) return 0 ;; esac; return 1; }
 # An existing manifest must be a JSON object whose .mods is an object; a truncated,
 # empty, or other-shaped file stops both paths before anything is touched.
@@ -132,6 +135,33 @@ if [ -n "$UNINSTALL" ]; then
   uninstall_tmp=$(mktemp -d)
   trap 'rm -rf "$uninstall_tmp"' EXIT
   manifest_text=$(manifest)
+
+  # Removal edits the person's home, so it says what goes and asks first; --yes is
+  # for a caller that has already asked.
+  say "this removes from $HOME_DIR:"
+  mod_list=$(echo "$manifest_text" | jq -r '.mods | keys[]' | while IFS= read -r m; do
+    unsafe_mod_name "$m" || printf '%s ' "$m"
+  done)
+  say "  mods: ${mod_list% }"
+  if [ "$(echo "$manifest_text" | jq -r '.layout.placed')" = true ]; then
+    say "  layouts/overview-layout.json"
+  fi
+  if [ "$(echo "$manifest_text" | jq -r '.keys != null')" = true ]; then
+    say "  the $KEYS_SECTION section of keys.json"
+  fi
+  recorded_bin=$(echo "$manifest_text" | jq -r '.bin // empty')
+  if [ -n "$recorded_bin" ]; then
+    say "  $recorded_bin"
+  fi
+  say "an edit you made to one of these mods is lost; what --replace or --update-layout moved aside comes back"
+  if [ -z "$YES" ]; then
+    printf 'overview-layout: remove them? [y/N] '
+    read -r answer || answer=
+    case $answer in
+      y|Y|yes|YES) ;;
+      *) say "nothing removed (pass --yes to remove without this question)"; exit 1 ;;
+    esac
+  fi
 
   # Switch the app off this layout before its files are removed, so it does not
   # show missing mods.
@@ -172,14 +202,23 @@ if [ -n "$UNINSTALL" ]; then
     fi
   fi
 
-  if [ "$(echo "$manifest_text" | jq -r '.keys != null')" = true ] && [ -f "$KEYS" ]; then
-    jq --arg s "$KEYS_SECTION" 'del(.[$s])' "$KEYS" > "$uninstall_tmp/keys.json"
-    cp "$uninstall_tmp/keys.json" "$KEYS"
+  if [ "$(echo "$manifest_text" | jq -r '.keys != null')" = true ]; then
+    if [ -s "$KEYS" ] && keys_usable; then
+      jq --arg s "$KEYS_SECTION" 'del(.[$s])' "$KEYS" > "$uninstall_tmp/keys.json"
+      cp "$uninstall_tmp/keys.json" "$KEYS"
+    else
+      say "note: $KEYS is not a JSON object; remove its $KEYS_SECTION section yourself"
+    fi
   fi
 
   remove_placed_link "$(echo "$manifest_text" | jq -r '.bin // empty')" || true
 
   rm -rf "$DATA_DIR"
+  # A data/ folder this layout's install created goes away too, but only while it
+  # is empty; rmdir leaves one anything else wrote into.
+  if [ "$(echo "$manifest_text" | jq -r '.data_created')" = true ]; then
+    rmdir "$HOME_DIR/data" 2>/dev/null || true
+  fi
   say "removed this layout's files"
   echo "$manifest_text" | jq -r '.mods | keys[]' | while IFS= read -r mod; do
     if unsafe_mod_name "$mod"; then continue; fi
@@ -208,6 +247,7 @@ for tool in git jq curl tar rsync herdr-app; do
 done
 [ -d "$HOME_DIR" ] || die "no Herdr home at $HOME_DIR: start the Herdr app once first"
 require_usable_manifest
+[ -d "$HOME_DIR/data" ] || DATA_CREATED=1
 
 version_lt() { # dotted a.b.c compare: $1 older than $2
   a=$(echo "$1" | cut -d. -f1); b=$(echo "$1" | cut -d. -f2); c=$(echo "$1" | cut -d. -f3)
@@ -384,6 +424,9 @@ fi
 # 4. Mods into the home; the manifest records each one as it is placed, so a run that
 # stops half-way leaves a record the next run repairs from.
 mkdir -p "$HOME_DIR/mods"
+# Remember whether data/ is this run's creation, so --uninstall can remove it when
+# nothing else uses it; a rerun finds data/ already there and leaves the record alone.
+if [ -n "$DATA_CREATED" ]; then mf_write "$(manifest | jq '.data_created = true')"; fi
 record_mod() { mf_write "$(manifest | jq --arg m "$1" --arg mode "$2" --arg r "${3:-}" '.mods[$m] = {mode:$mode,replaced:(if $r == "" then null else $r end)}')"; }
 set_mode() { [ "$(manifest | jq -r --arg m "$1" '.mods[$m].mode')" = "$2" ] || mf_write "$(manifest | jq --arg m "$1" --arg mode "$2" '.mods[$m].mode = $mode')"; }
 place_copy_or_link() { # $1 source folder, $2 dest, $3 link or copy
@@ -444,28 +487,28 @@ fi
 # The keys bind only while this layout shows; global and every other section are
 # never touched. A section the manifest does not record is the person's, like a
 # layout file it did not place: left alone and not recorded.
-if [ -s "$KEYS" ]; then
-  if keys_unrecorded \
-    && jq -e --arg s "$KEYS_SECTION" 'has($s)' "$KEYS" >/dev/null 2>&1; then
-    keys_section_current ||
-      say "keys: kept your $KEYS_SECTION section (it differs from this layout's)"
-  else
-    jq -r --arg s "$KEYS_SECTION" --slurpfile ours "$REPO/keys.json" '
-      (.global // {}) as $g | ($ours[0][$s] | to_entries[]) as $k
-      | select($g[$k.key] != null and $g[$k.key] != $k.value)
-      | "\($k.key): while this layout shows, it runs \($k.value|tostring) instead of yours (\($g[$k.key]|tostring))"' "$KEYS" \
-      | while read -r line; do say "key $line"; done
-    if ! keys_section_current; then
-      keys_unrecorded &&
-        say "note: keys.json is yours from here: Herdr stops adding new default shortcuts to an edited keys file"
-      jq --arg s "$KEYS_SECTION" --slurpfile ours "$REPO/keys.json" '.[$s] = $ours[0][$s]' "$KEYS" > "$STAGE/keys.json"
-      cp "$STAGE/keys.json" "$KEYS"
-      mf_write "$(manifest | jq --arg s "$KEYS_SECTION" '.keys = {section:$s}')"
-      say "keys: bound the 5 keys while this layout shows"
-    fi
-  fi
-else
+if [ ! -s "$KEYS" ]; then
   say "note: no keys.json in $HOME_DIR: start Herdr once, then rerun to bind this layout's keys"
+elif ! keys_usable; then
+  say "note: $KEYS is not a JSON object: fix it, then rerun to bind this layout's keys"
+elif keys_unrecorded \
+  && jq -e --arg s "$KEYS_SECTION" 'has($s)' "$KEYS" >/dev/null 2>&1; then
+  keys_section_current ||
+    say "keys: kept your $KEYS_SECTION section (it differs from this layout's)"
+else
+  jq -r --arg s "$KEYS_SECTION" --slurpfile ours "$REPO/keys.json" '
+    (.global // {}) as $g | ($ours[0][$s] | to_entries[]) as $k
+    | select($g[$k.key] != null and $g[$k.key] != $k.value)
+    | "\($k.key): while this layout shows, it runs \($k.value|tostring) instead of yours (\($g[$k.key]|tostring))"' "$KEYS" \
+    | while read -r line; do say "key $line"; done
+  if ! keys_section_current; then
+    keys_unrecorded &&
+      say "note: keys.json is yours from here: Herdr stops adding new default shortcuts to an edited keys file"
+    jq --arg s "$KEYS_SECTION" --slurpfile ours "$REPO/keys.json" '.[$s] = $ours[0][$s]' "$KEYS" > "$STAGE/keys.json"
+    cp "$STAGE/keys.json" "$KEYS"
+    mf_write "$(manifest | jq --arg s "$KEYS_SECTION" '.keys = {section:$s}')"
+    say "keys: bound the 5 keys while this layout shows"
+  fi
 fi
 
 old_bin=$(manifest | jq -r '.bin // empty')

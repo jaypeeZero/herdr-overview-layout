@@ -12,13 +12,13 @@ Before anything runs, tell the person:
 
 - **What reaches the network:** the install fetches the pinned upstreams and gitview's v0.6.0 release (cached in `.cache/`); once installed, the layout runs `gh pr view` every 90 s on each space's current repo.
 - **What programs run:** `git`, `gh`, `stat`, `hc send` (only when the review-lands setting is on), `lazygit`, and gitview's `herdr-gitview` binary.
-- **What is read or written outside the mods' folders:** the repos the space's agents work in, `<home>/data/` (the progress log, the wingman journal, the toured flag, this layout's manifest), `keys.json`, the layout file, and the `space-log` link in the bin dir.
+- **What is read or written outside the mods' folders:** the repos the space's agents work in, `data/` in the Herdr home (the progress log, the wingman journal, the toured flag, this layout's manifest), `keys.json`, the layout file, and the `space-log` link in the bin dir.
 - **Hooks run on every Claude Code and Devin edit and on session start inside Herdr** once they are merged (step 2 below).
 - **Writing `keys.json` stops Herdr adding new default shortcuts** to an edited keys file; the install prints a note when it first writes to one that existed.
 
 Then:
 
-1. `git clone <this repo> ~/code/herdr-overview-layout` and run `~/code/herdr-overview-layout/install.sh`. A taken name stops it before it checks or changes anything; it records what it places in `data/overview-layout/manifest.json`. On a stop for a taken name, tell the person which mod; pass `--replace <name>` only when they agree to have theirs moved into the backup folder. With no `keys.json` in the home, the keys are not bound until Herdr has started once and the install is rerun. A `layout:overview-layout` keys section the person already has is kept, like a layout file of that name. `./install.sh --help` lists the options.
+1. `git clone <this repo> ~/code/herdr-overview-layout` and run `~/code/herdr-overview-layout/install.sh`. A taken name stops it before it checks or changes anything; it records what it places in `data/overview-layout/manifest.json`. On a stop for a taken name, tell the person which mod; pass `--replace <name>` only when they agree to have theirs moved into the backup folder. With no `keys.json` in the home, the keys are not bound until Herdr has started once and the install is rerun. A `keys.json` that is not a JSON object is left as it is, with a note. A `layout:overview-layout` keys section the person already has is kept, like a layout file of that name. `./install.sh --help` lists the options.
 2. Merge the hooks from `hooks/claude-settings.hooks.json`, asking first: into `~/.claude/settings.json`, or into the `hooks` key of `~/.config/devin/config.json` for a person who uses only Devin. The install's output names each entry still missing.
 3. Add the allow rules the output names (`Bash(space-log *)` for Claude Code, `Exec(space-log)` for Devin), asking first.
 4. Act on the notes: the bin dir on `PATH`, `lazygit`, `gh` logged in.
@@ -26,7 +26,7 @@ Then:
 
 ## Remove
 
-`./install.sh --uninstall` removes everything the manifest records: the placed mods, the layout, the `layout:overview-layout` keys section, the `space-log` link and `data/overview-layout/`. It restores what `--replace` or `--update-layout` moved aside, and prints the backup folder's path (the other `data/` folders stay). `keys.json` keeps the rest of its content, in `jq`'s formatting; uninstall never deletes it. Then remove the hook entries and allow rules it lists from the agents' settings, asking first.
+`./install.sh --uninstall` lists what it will remove and asks before it removes anything; tell the person that list, and that an edit they made to one of this layout's mods is lost, then run it with `--yes` once they agree. It removes the placed mods, the layout, the `layout:overview-layout` keys section, the `space-log` link and `data/overview-layout/`. It restores what `--replace` or `--update-layout` moved aside, and prints the backup folder's path (the other `data/` folders stay). It removes `data/` too when the install created that folder and it is empty. `keys.json` keeps the rest of its content, in `jq`'s formatting; uninstall never deletes it. Then remove the hook entries and allow rules it lists from the agents' settings, asking first.
 
 ## What you see
 
@@ -116,7 +116,7 @@ Each patch is small and does one job. If a pinned upstream moves and a patch no 
 ## Done when
 
 - `sh install.test.sh` prints `all passed`.
-- `./install.sh` prints a `checking <mod> (n of total)` line per mod, then `done`, and `find <home>/mods -type l` prints nothing.
+- `./install.sh` prints a `checking <mod> (n of total)` line per mod, then `done`, and `find ~/.config/herdr-app/mods -type l` prints nothing.
 - A second `./install.sh` prints no `backed up`, `linked`, `replaced`, or `keys: bound` line and changes no file in the home.
 - `herdr-app do layout.switch --name overview-layout` draws the tab bar with its Overview button; ⌘⇧O opens the Overview and a card shows for the space; `space-log "hello"` adds a Progress line and the card shows it.
-- `./install.sh --uninstall` returns the home to what it held before: the person's mods, keys and layouts back, their `data/` folders kept, the backup folder's path printed, and the app shows `main` again.
+- `./install.sh --uninstall --yes` returns the home to what it held before: the person's mods, keys and layouts back, their `data/` folders kept, the backup folder's path printed, and the app shows `main` again.

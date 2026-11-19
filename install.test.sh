@@ -83,7 +83,7 @@ check "a rerun changes no file" "$(listing "$h_fresh")" "$before"
 h_trailing=$tmp/home-trailing; mkdir -p "$h_trailing"
 run_install "$h_trailing/" "$tmp/bin-trailing"
 check "the slashed install places the link" "$(readlink "$tmp/bin-trailing/space-log")" "$h_trailing/mods/space-log/bin/space-log"
-run_install "$h_trailing" "$tmp/bin-trailing" --uninstall
+run_install "$h_trailing" "$tmp/bin-trailing" --uninstall --yes
 check "--uninstall with the unslashed home finds the link" "$(gone "$tmp/bin-trailing/space-log")" "gone"
 
 h_trailing_rerun=$tmp/home-trailing-rerun; mkdir -p "$h_trailing_rerun"
@@ -102,7 +102,7 @@ cd "$oldpwd"
 check "a relative install exits 0" "$rc" "0"
 check "a relative install links space-log absolutely" "$(readlink "$tmp/bin-relative/space-log")" "$tmp/home-relative/mods/space-log/bin/space-log"
 check "a relative install records an absolute bin" "$(jq -r '.bin' "$tmp/home-relative/data/overview-layout/manifest.json")" "$tmp/bin-relative/space-log"
-run_install "$tmp/home-relative" "$tmp/bin-relative" --uninstall
+run_install "$tmp/home-relative" "$tmp/bin-relative" --uninstall --yes
 check "--uninstall after a relative install finds the link" "$(gone "$tmp/bin-relative/space-log")" "gone"
 
 # An empty --home is not turned into the current folder; the missing-home stop
@@ -152,7 +152,7 @@ run_install "$h_link" "$tmp/bin-link"
 check "a rerun without --link ends with copies" "$(find "$h_link/mods" -type l | count)" "0"
 run_install "$h_link" "$tmp/bin-link" --link
 check "a rerun with --link ends with links" "$(find "$h_link/mods" -type l | count)" "$own"
-run_install "$h_link" "$tmp/bin-link" --uninstall
+run_install "$h_link" "$tmp/bin-link" --uninstall --yes
 check "--uninstall removes the links" "$(find "$h_link/mods" -type l | count)" "0"
 check "--uninstall leaves no placed mods" "$(ls -A "$h_link/mods" | count)" "0"
 check "the clone's own mod is untouched" "$([ -f "$REPO/mods/overview/main.js" ] && echo yes)" "yes"
@@ -252,7 +252,7 @@ check "an unreadable manifest stops the install" "$rc" "1"
 check "the stop prints the message once" "$(printf '%s\n' "$out" | grep -c 'not a usable manifest')" "1"
 check "an unreadable manifest changes no file" "$(listing "$h_manifest_bad")" "$before"
 rm -f "$tmp/do.log"
-run_with "FAKE_LAYOUT=overview-layout" "$h_manifest_bad" "$tmp/bin-manifest-bad" --uninstall
+run_with "FAKE_LAYOUT=overview-layout" "$h_manifest_bad" "$tmp/bin-manifest-bad" --uninstall --yes
 check "--uninstall over a broken manifest exits 1" "$rc" "1"
 check "the uninstall stop says not a usable manifest" "$(said 'not a usable manifest')" "yes"
 check "the stopped uninstall makes no do call" "$([ -s "$tmp/do.log" ] && echo has-calls || echo empty)" "empty"
@@ -265,7 +265,7 @@ before=$(listing "$h_manifest_empty")
 run_install "$h_manifest_empty" "$tmp/bin-manifest-empty"
 check "an empty manifest stops the install" "$rc" "1"
 check "an empty manifest changes no file" "$(listing "$h_manifest_empty")" "$before"
-run_install "$h_manifest_empty" "$tmp/bin-manifest-empty" --uninstall
+run_install "$h_manifest_empty" "$tmp/bin-manifest-empty" --uninstall --yes
 check "--uninstall over an empty manifest exits 1" "$rc" "1"
 check "the empty-manifest uninstall removes no mod" "$(ls "$h_manifest_empty/mods" | count)" "$total"
 check "the empty manifest file stays" "$([ -f "$h_manifest_empty/data/overview-layout/manifest.json" ] && echo yes)" "yes"
@@ -278,7 +278,7 @@ run_install "$h_manifest_list" "$tmp/bin-manifest-list"
 check "a list manifest stops the install" "$rc" "1"
 check "the stop says not a usable manifest" "$(said 'not a usable manifest')" "yes"
 check "a list manifest changes no file" "$(listing "$h_manifest_list")" "$before"
-run_install "$h_manifest_list" "$tmp/bin-manifest-list" --uninstall
+run_install "$h_manifest_list" "$tmp/bin-manifest-list" --uninstall --yes
 check "--uninstall over a list manifest exits 1" "$rc" "1"
 check "the uninstall stop says not a usable manifest" "$(said 'not a usable manifest')" "yes"
 
@@ -307,12 +307,12 @@ run_with "PATH=$rsyncfail:$PATH" "$h_replace_half" "$tmp/bin-replace-half" --rep
 check "a --replace mid-place failure exits 23" "$rc" "23"
 run_install "$h_replace_half" "$tmp/bin-replace-half" --replace overview-git
 check "the --replace rerun exits 0" "$rc" "0"
-run_install "$h_replace_half" "$tmp/bin-replace-half" --uninstall
+run_install "$h_replace_half" "$tmp/bin-replace-half" --uninstall --yes
 check "the person's mod comes back" "$(cat "$h_replace_half/mods/overview-git/main.js")" "zorbletta"
 
 # --uninstall puts the home back.
 h_empty=$tmp/home-empty; mkdir -p "$h_empty"
-run_install "$h_empty" "$tmp/bin-empty" --uninstall
+run_install "$h_empty" "$tmp/bin-empty" --uninstall --yes
 check "--uninstall with nothing installed exits 0" "$rc" "0"
 check "--uninstall with nothing installed says so" "$(said 'nothing installed')" "yes"
 check "it changes nothing" "$(ls -A "$h_empty" | count)" "0"
@@ -327,7 +327,7 @@ keys_before=$(cat "$h_seeded/keys.json")
 run_install "$h_seeded" "$tmp/bin-seeded" --replace wingman
 check "install over a seeded home exits 0" "$rc" "0"
 check "the seeded install places the link" "$(readlink "$tmp/bin-seeded/space-log")" "$h_seeded/mods/space-log/bin/space-log"
-run_install "$h_seeded" "$tmp/bin-seeded" --uninstall
+run_install "$h_seeded" "$tmp/bin-seeded" --uninstall --yes
 check "--uninstall exits 0" "$rc" "0"
 check "the person's mod is restored" "$(cat "$h_seeded/mods/wingman/main.js")" "zorbletta wingman"
 check "the placed mods are gone" "$(ls "$h_seeded/mods")" "wingman"
@@ -340,8 +340,38 @@ check "data/overview-layout is gone" "$(gone "$h_seeded/data/overview-layout")" 
 check "the person's data folder stays" "$(cat "$h_seeded/data/space-log/log.json")" "x"
 check "the backup folder is left" "$([ -d "$h_seeded/.overview-layout-backup" ] && echo kept)" "kept"
 check "the backup path is printed" "$(said 'overview-layout-backup')" "yes"
-run_install "$h_seeded" "$tmp/bin-seeded" --uninstall
+run_install "$h_seeded" "$tmp/bin-seeded" --uninstall --yes
 check "a second --uninstall is a no-op" "$rc" "0"
+
+# --uninstall says what it removes and asks first; --yes skips the question.
+h_ask=$tmp/home-ask; mkdir -p "$h_ask"
+run_install "$h_ask" "$tmp/bin-ask"
+before=$(listing "$h_ask")
+run_install "$h_ask" "$tmp/bin-ask" --uninstall </dev/null
+check "an unanswered question exits 1" "$rc" "1"
+check "an unanswered question removes nothing" "$(said 'nothing removed')" "yes"
+check "the question lists a recorded mod" "$(said 'overview-git')" "yes"
+check "the question warns about lost edits" "$(said 'is lost')" "yes"
+check "an unanswered question changes no file" "$(listing "$h_ask")" "$before"
+run_install "$h_ask" "$tmp/bin-ask" --uninstall <<EOF
+n
+EOF
+check "a no answer exits 1" "$rc" "1"
+check "a no answer changes no file" "$(listing "$h_ask")" "$before"
+
+h_ask_y=$tmp/home-ask-y; mkdir -p "$h_ask_y"
+run_install "$h_ask_y" "$tmp/bin-ask-y"
+run_install "$h_ask_y" "$tmp/bin-ask-y" --uninstall <<EOF
+y
+EOF
+check "a yes answer exits 0" "$rc" "0"
+check "a yes answer removes a placed mod" "$(gone "$h_ask_y/mods/overview")" "gone"
+
+h_ask_flag=$tmp/home-ask-flag; mkdir -p "$h_ask_flag"
+run_install "$h_ask_flag" "$tmp/bin-ask-flag"
+run_install "$h_ask_flag" "$tmp/bin-ask-flag" --uninstall --yes
+check "--yes exits 0" "$rc" "0"
+check "--yes asks nothing" "$(said 'remove them?')" "no"
 
 h_keys_late=$tmp/home-keys-late; mkdir -p "$h_keys_late"
 run_install "$h_keys_late" "$tmp/bin-keys-late"
@@ -362,6 +392,36 @@ check "an empty keys.json is the no-keys note" "$(said 'no keys.json')" "yes"
 check "an empty keys.json stays empty" "$(wc -c < "$h_keys_empty/keys.json" | tr -d ' ')" "0"
 check "an empty keys.json records no keys" "$(jq -c '.keys' "$h_keys_empty/data/overview-layout/manifest.json")" "null"
 
+# A keys.json that is not a JSON object is left alone: a note, no bind, no record,
+# the file byte-for-byte.
+h_keys_nl=$tmp/home-keys-nl; mkdir -p "$h_keys_nl"
+printf '\n' > "$h_keys_nl/keys.json"
+run_install "$h_keys_nl" "$tmp/bin-keys-nl"
+check "a whitespace keys.json ends done" "$(printf '%s\n' "$out" | tail -n 1)" "overview-layout: done"
+check "a whitespace keys.json binds nothing" "$(said 'keys: bound')" "no"
+check "a whitespace keys.json is a note" "$(said 'not a JSON object')" "yes"
+check "a whitespace keys.json is unchanged" "$(cat "$h_keys_nl/keys.json")" "$(printf '\n')"
+check "a whitespace keys.json records no keys" "$(jq -c '.keys' "$h_keys_nl/data/overview-layout/manifest.json")" "null"
+
+h_keys_half=$tmp/home-keys-half; mkdir -p "$h_keys_half"
+printf '{"global":' > "$h_keys_half/keys.json"
+run_install "$h_keys_half" "$tmp/bin-keys-half"
+check "a truncated keys.json ends done" "$(printf '%s\n' "$out" | tail -n 1)" "overview-layout: done"
+check "a truncated keys.json binds nothing" "$(said 'keys: bound')" "no"
+check "a truncated keys.json is a note" "$(said 'not a JSON object')" "yes"
+check "a truncated keys.json is unchanged" "$(cat "$h_keys_half/keys.json")" '{"global":'
+check "a truncated keys.json records no keys" "$(jq -c '.keys' "$h_keys_half/data/overview-layout/manifest.json")" "null"
+
+h_keys_break=$tmp/home-keys-break; mkdir -p "$h_keys_break"
+printf '{"global":{}}\n' > "$h_keys_break/keys.json"
+run_install "$h_keys_break" "$tmp/bin-keys-break"
+printf '{"global":' > "$h_keys_break/keys.json"
+run_install "$h_keys_break" "$tmp/bin-keys-break" --uninstall --yes
+check "--uninstall over a broken keys.json exits 0" "$rc" "0"
+check "--uninstall removes the placed mod" "$(gone "$h_keys_break/mods/overview")" "gone"
+check "--uninstall notes the broken keys.json" "$(said 'not a JSON object')" "yes"
+check "--uninstall leaves the broken file" "$(cat "$h_keys_break/keys.json")" '{"global":'
+
 # A keys section the install did not place is the person's, same as a layout file.
 h_keys_kept=$tmp/home-keys-kept; mkdir -p "$h_keys_kept"
 printf '{"global":{"cmd-1":"x"},"layout:overview-layout":{"cmd-9":"zorbletta.command"}}\n' > "$h_keys_kept/keys.json"
@@ -370,7 +430,7 @@ check "the person's keys section is left" "$(jq -S -c '.["layout:overview-layout
 check "a kept keys section says so" "$(said 'kept your layout:overview-layout')" "yes"
 check "a kept keys section is not bound" "$(said 'bound the 5 keys')" "no"
 check "a kept keys section is not recorded" "$(jq -r '.keys' "$h_keys_kept/data/overview-layout/manifest.json")" "null"
-run_install "$h_keys_kept" "$tmp/bin-keys-kept" --uninstall
+run_install "$h_keys_kept" "$tmp/bin-keys-kept" --uninstall --yes
 check "--uninstall leaves the unrecorded keys section" "$(jq -S -c '.["layout:overview-layout"]' "$h_keys_kept/keys.json")" '{"cmd-9":"zorbletta.command"}'
 check "--uninstall keeps the person's keys file" "$(jq -r '.global["cmd-1"]' "$h_keys_kept/keys.json")" "x"
 
@@ -385,13 +445,13 @@ check "an equal unrecorded section is not recorded" "$(jq -r '.keys' "$h_keys_sa
 h_switch=$tmp/home-switch; mkdir -p "$h_switch"
 run_with "FAKE_LAYOUT=overview-layout" "$h_switch" "$tmp/bin-switch"
 rm -f "$tmp/do.log"
-run_with "FAKE_LAYOUT=overview-layout" "$h_switch" "$tmp/bin-switch" --uninstall
+run_with "FAKE_LAYOUT=overview-layout" "$h_switch" "$tmp/bin-switch" --uninstall --yes
 check "uninstall switches an app on the layout to main" "$(cat "$tmp/do.log")" "layout.switch --name main"
 
 h_switch_fails=$tmp/home-switch-fails; mkdir -p "$h_switch_fails"
 run_with "FAKE_LAYOUT=overview-layout" "$h_switch_fails" "$tmp/bin-switch-fails"
 touch "$tmp/do.log.fail"
-run_with "FAKE_LAYOUT=overview-layout" "$h_switch_fails" "$tmp/bin-switch-fails" --uninstall
+run_with "FAKE_LAYOUT=overview-layout" "$h_switch_fails" "$tmp/bin-switch-fails" --uninstall --yes
 rm -f "$tmp/do.log.fail"
 check "a failed switch to main stops the uninstall" "$rc" "1"
 check "the stop says nothing was removed" "$(said 'could not switch the app to main')" "yes"
@@ -399,7 +459,7 @@ check "the mods are still there" "$(ls "$h_switch_fails/mods" | count)" "$total"
 
 h_status_fails=$tmp/home-status-fails; mkdir -p "$h_status_fails"
 run_install "$h_status_fails" "$tmp/bin-status-fails"
-run_with "FAKE_STATUS_FAIL=1" "$h_status_fails" "$tmp/bin-status-fails" --uninstall
+run_with "FAKE_STATUS_FAIL=1" "$h_status_fails" "$tmp/bin-status-fails" --uninstall --yes
 check "uninstall works when the app is not running" "$rc" "0"
 check "and still removes the placed mods" "$([ -d "$h_status_fails/mods" ] && ls "$h_status_fails/mods" | count || echo 0)" "0"
 
@@ -407,7 +467,7 @@ h_no_app=$tmp/home-no-app; mkdir -p "$h_no_app"
 run_install "$h_no_app" "$tmp/bin-no-app"
 noapp=$tmp/noapp-bin; mkdir -p "$noapp"
 ln -s "$(command -v jq)" "$noapp/jq"
-run_with "PATH=$noapp:/usr/bin:/bin" "$h_no_app" "$tmp/bin-no-app" --uninstall
+run_with "PATH=$noapp:/usr/bin:/bin" "$h_no_app" "$tmp/bin-no-app" --uninstall --yes
 check "--uninstall without herdr-app exits 0" "$rc" "0"
 check "it notes the missing app" "$(said 'herdr-app is not on PATH')" "yes"
 check "the mods are removed" "$(ls -A "$h_no_app/mods" | count)" "0"
@@ -418,7 +478,7 @@ jq '.mods["../zorbletta-keep"] = {mode:"copy",replaced:null}' \
   "$h_unsafe_name/data/overview-layout/manifest.json" > "$tmp/mf.json"
 cp "$tmp/mf.json" "$h_unsafe_name/data/overview-layout/manifest.json"
 mkdir -p "$h_unsafe_name/zorbletta-keep"; echo keep > "$h_unsafe_name/zorbletta-keep/file"
-run_install "$h_unsafe_name" "$tmp/bin-unsafe-name" --uninstall
+run_install "$h_unsafe_name" "$tmp/bin-unsafe-name" --uninstall --yes
 check "--uninstall skips an unsafe manifest name" "$(cat "$h_unsafe_name/zorbletta-keep/file")" "keep"
 check "the skip names the entry" "$(said 'skipping the unsafe mod name ../zorbletta-keep')" "yes"
 
@@ -426,22 +486,40 @@ h_kept_data=$tmp/home-kept-data; mkdir -p "$h_kept_data/data/space-log" "$h_kept
 echo x > "$h_kept_data/data/space-log/log.json"
 echo x > "$h_kept_data/data/zorbletta/log.json"
 run_install "$h_kept_data" "$tmp/bin-kept-data"
-run_install "$h_kept_data" "$tmp/bin-kept-data" --uninstall
+run_install "$h_kept_data" "$tmp/bin-kept-data" --uninstall --yes
 check "kept lines name this layout's data" "$(said "kept $h_kept_data/data/space-log")" "yes"
 check "kept lines skip other data" "$(said 'data/zorbletta')" "no"
+
+# A data/ folder the install created goes away on uninstall when it is empty; the
+# person's own folder, and one anything still uses, stays.
+h_data_new=$tmp/home-data-new; mkdir -p "$h_data_new"
+run_install "$h_data_new" "$tmp/bin-data-new"
+run_install "$h_data_new" "$tmp/bin-data-new" --uninstall --yes
+check "uninstall removes a data folder it created" "$(gone "$h_data_new/data")" "gone"
+
+h_data_own=$tmp/home-data-own; mkdir -p "$h_data_own/data"
+run_install "$h_data_own" "$tmp/bin-data-own"
+run_install "$h_data_own" "$tmp/bin-data-own" --uninstall --yes
+check "uninstall keeps the person's own data folder" "$([ -d "$h_data_own/data" ] && echo kept)" "kept"
+
+h_data_used=$tmp/home-data-used; mkdir -p "$h_data_used"
+run_install "$h_data_used" "$tmp/bin-data-used"
+mkdir -p "$h_data_used/data/space-log/zorbletta"
+run_install "$h_data_used" "$tmp/bin-data-used" --uninstall --yes
+check "uninstall keeps a data folder still in use" "$([ -d "$h_data_used/data/space-log/zorbletta" ] && echo kept)" "kept"
 
 h_kept_dup=$tmp/home-kept-dup; mkdir -p "$h_kept_dup/data/gitview" "$h_kept_dup/data/gitview-diff"
 echo x > "$h_kept_dup/data/gitview/log.json"
 echo x > "$h_kept_dup/data/gitview-diff/log.json"
 run_install "$h_kept_dup" "$tmp/bin-kept-dup"
-run_install "$h_kept_dup" "$tmp/bin-kept-dup" --uninstall
+run_install "$h_kept_dup" "$tmp/bin-kept-dup" --uninstall --yes
 check "a kept folder prints on one line" "$(printf '%s\n' "$out" | grep -c "kept $h_kept_dup/data/gitview-diff")" "1"
 check "a kept parent folder prints on one line" "$(printf '%s\n' "$out" | grep -c "kept $h_kept_dup/data/gitview$")" "1"
 
 h_relinked=$tmp/home-relinked; mkdir -p "$h_relinked"; echo elsewhere > "$tmp/elsewhere"
 run_install "$h_relinked" "$tmp/bin-relinked"
 ln -sfn "$tmp/elsewhere" "$tmp/bin-relinked/space-log"
-run_install "$h_relinked" "$tmp/bin-relinked" --uninstall
+run_install "$h_relinked" "$tmp/bin-relinked" --uninstall --yes
 check "a re-pointed space-log link is left" "$(readlink "$tmp/bin-relinked/space-log")" "$tmp/elsewhere"
 
 h_bin_moved=$tmp/home-bin-moved; mkdir -p "$h_bin_moved"
@@ -451,7 +529,7 @@ run_install "$h_bin_moved" "$tmp/bin-moved-b"
 check "a changed --bin-dir removes the old link" "$(gone "$tmp/bin-moved-a/space-log")" "gone"
 check "the removal is reported" "$(said "removed $tmp/bin-moved-a/space-log")" "yes"
 check "the new link is placed" "$(readlink "$tmp/bin-moved-b/space-log")" "$h_bin_moved/mods/space-log/bin/space-log"
-run_install "$h_bin_moved" "$tmp/bin-moved-b" --uninstall
+run_install "$h_bin_moved" "$tmp/bin-moved-b" --uninstall --yes
 check "--uninstall removes the moved link" "$(gone "$tmp/bin-moved-b/space-log")" "gone"
 
 # A changed --bin-dir where the new path already holds a link the install did not
@@ -481,7 +559,7 @@ check "--update-layout places the repo's" "$(cmp -s "$REPO/layouts/overview-layo
 check "the person's layout is in the backup" "$(grep -rl zorbletta "$h_layout_kept"/.overview-layout-backup | count)" "1"
 check "the manifest records the replaced layout" "$(jq -r '.layout.replaced' "$h_layout_kept/data/overview-layout/manifest.json")" "$(echo "$h_layout_kept"/.overview-layout-backup/*/overview-layout.json)"
 check "a replaced layout says so" "$(said 'replaced yours')" "yes"
-run_install "$h_layout_kept" "$tmp/bin-layout-kept" --uninstall
+run_install "$h_layout_kept" "$tmp/bin-layout-kept" --uninstall --yes
 check "--uninstall puts the person's layout back" "$(cat "$h_layout_kept/layouts/overview-layout.json")" '{"name":"zorbletta"}'
 
 h_layout_update=$tmp/home-layout-update; mkdir -p "$h_layout_update"
@@ -489,7 +567,7 @@ run_install "$h_layout_update" "$tmp/bin-layout-update"
 echo x >> "$h_layout_update/layouts/overview-layout.json"
 run_install "$h_layout_update" "$tmp/bin-layout-update" --update-layout
 check "--update-layout over a placed layout says updated" "$(said 'layout: updated')" "yes"
-run_install "$h_layout_update" "$tmp/bin-layout-update" --uninstall
+run_install "$h_layout_update" "$tmp/bin-layout-update" --uninstall --yes
 check "--uninstall removes the placed layout" "$(gone "$h_layout_update/layouts/overview-layout.json")" "gone"
 
 h_layout_deleted=$tmp/home-layout-deleted; mkdir -p "$h_layout_deleted/layouts"
@@ -498,7 +576,7 @@ run_install "$h_layout_deleted" "$tmp/bin-layout-deleted" --update-layout
 rm "$h_layout_deleted/layouts/overview-layout.json"
 run_install "$h_layout_deleted" "$tmp/bin-layout-deleted"
 check "a deleted placed layout is re-placed" "$(cmp -s "$REPO/layouts/overview-layout.json" "$h_layout_deleted/layouts/overview-layout.json" && echo same)" "same"
-run_install "$h_layout_deleted" "$tmp/bin-layout-deleted" --uninstall
+run_install "$h_layout_deleted" "$tmp/bin-layout-deleted" --uninstall --yes
 check "--uninstall still restores the person's layout" "$(cat "$h_layout_deleted/layouts/overview-layout.json")" '{"name":"zorbletta"}'
 
 # The 5 keys bind only while this layout shows.
@@ -606,7 +684,7 @@ rm "$HOME/.claude/settings.json"
 h_settings_kept=$tmp/home-settings-kept; mkdir -p "$h_settings_kept"
 cp "$REPO/hooks/claude-settings.hooks.json" "$HOME/.claude/settings.json"
 run_install "$h_settings_kept" "$tmp/bin-settings-kept"
-run_install "$h_settings_kept" "$tmp/bin-settings-kept" --uninstall
+run_install "$h_settings_kept" "$tmp/bin-settings-kept" --uninstall --yes
 check "uninstall reports the settings it leaves" "$(said 'agent settings still have')" "yes"
 check "the report names a hook" "$(said 'Wingman PostToolUse')" "yes"
 check "the settings file is unchanged" "$(cmp -s "$REPO/hooks/claude-settings.hooks.json" "$HOME/.claude/settings.json" && echo yes)" "yes"
