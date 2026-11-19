@@ -90,7 +90,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "my-tabs"
+            "mod": "overview-tabs"
           },
           "size": {
             "px": 42

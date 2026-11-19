@@ -24,7 +24,7 @@ function findNode(node, id) {
   return null;
 }
 
-// Parts of the tab bar (my-tabs): its Overview button at the left, its panel and tool
+// Parts of the tab bar (overview-tabs): its Overview button at the left, its panel and tool
 // buttons at the right, the gear at the far right. Measured from that mod's sizes.
 const tabsPart = {
   overview: (r) => ({ x: r.x + 6, y: r.y + 5, width: 100, height: r.height - 10 }),

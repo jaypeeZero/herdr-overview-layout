@@ -1,5 +1,5 @@
 {
-  "global": {
+  "layout:overview-layout": {
     "cmd-shift-o": "mod.open:overview",
     "cmd-shift-g": "mod.open:overview-git",
     "cmd-g": "mod.open:overview-lazygit",

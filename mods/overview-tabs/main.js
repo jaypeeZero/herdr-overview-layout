@@ -176,8 +176,8 @@ export default class Tabs extends View {
       .child(rightPanelButton("markdown", "Markdown", "mods/workspace-chrome/file-text.svg"))
       .child(toolButton("postgres", "Postgres", "mods/workspace-chrome/server.svg", () => run("tab.new", { mod: "pg", name: "Postgres" })))
       .child(button("tool-settings", svg("mods/workspace-chrome/settings.svg").size(15), () => run("mod.open", { name: "overview-settings" })).tooltip("Settings for this layout"))
-      .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/my-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
-        .child(button("maximize", w.platform === "windows" ? svg(`mods/my-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
-        .child(button("close-window", w.platform === "windows" ? svg("mods/my-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
+      .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/overview-tabs/win-min.svg").size(16) : "−", () => run("window.minimize")))
+        .child(button("maximize", w.platform === "windows" ? svg(`mods/overview-tabs/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
+        .child(button("close-window", w.platform === "windows" ? svg("mods/overview-tabs/win-close.svg").size(16) : svg("mods/pane/close.svg").size(13), () => run("window.close"))));
   }
 }

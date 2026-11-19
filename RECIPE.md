@@ -8,13 +8,25 @@ A Herdr desktop layout for working story by story: each space is one story with 
 
 Needs the Herdr app (0.1.16 or later; started once, so its home exists), `git`, `jq`, `curl`, `tar`, `rsync`, and `herdr-app` on `PATH`. ⌘G also needs `lazygit`; pull request tracking needs `gh`, logged in.
 
-```sh
-git clone <this repo> ~/code/herdr-overview-layout
-~/code/herdr-overview-layout/install.sh
-herdr-app do layout.switch --name overview-layout
-```
+Before anything runs, tell the person:
 
-`install.sh` fetches the upstream mods at the commits and release `upstream.lock.json` pins, applies `patches/`, checks every mod with `herdr-app check` before it changes anything, then installs. Run it again to update; it changes nothing when nothing changed. `./install.sh --help` lists its options. It never edits Claude Code's or Devin's settings: it prints what they lack, and `hooks/claude-settings.hooks.json` holds the entries to merge.
+- **What reaches the network:** the install fetches the pinned upstreams and gitview's v0.6.0 release (cached in `.cache/`); once installed, the layout runs `gh pr view` every 90 s on each space's current repo.
+- **What programs run:** `git`, `gh`, `stat`, `hc send` (only when the review-lands setting is on), `lazygit`, and gitview's `herdr-gitview` binary.
+- **What is read or written outside the mods' folders:** the repos the space's agents work in, `<home>/data/` (the progress log, the wingman journal, the toured flag, this layout's manifest), `keys.json`, the layout file, and the `space-log` link in the bin dir.
+- **Hooks run on every Claude Code and Devin edit and on session start inside Herdr** once they are merged (step 2 below).
+- **Writing `keys.json` stops Herdr adding new default shortcuts** to an edited keys file; the install prints a note when it first writes to one that existed.
+
+Then:
+
+1. `git clone <this repo> ~/code/herdr-overview-layout` and run `~/code/herdr-overview-layout/install.sh`. A taken name stops it before it checks or changes anything; it records what it places in `data/overview-layout/manifest.json`. On a stop for a taken name, tell the person which mod; pass `--replace <name>` only when they agree to have theirs moved into the backup folder. With no `keys.json` in the home, the keys are not bound until Herdr has started once and the install is rerun. A `layout:overview-layout` keys section the person already has is kept, like a layout file of that name. `./install.sh --help` lists the options.
+2. Merge the hooks from `hooks/claude-settings.hooks.json`, asking first: into `~/.claude/settings.json`, or into the `hooks` key of `~/.config/devin/config.json` for a person who uses only Devin. The install's output names each entry still missing.
+3. Add the allow rules the output names (`Bash(space-log *)` for Claude Code, `Exec(space-log)` for Devin), asking first.
+4. Act on the notes: the bin dir on `PATH`, `lazygit`, `gh` logged in.
+5. `herdr-app do layout.switch --name overview-layout`.
+
+## Remove
+
+`./install.sh --uninstall` removes everything the manifest records: the placed mods, the layout, the `layout:overview-layout` keys section, the `space-log` link and `data/overview-layout/`. It restores what `--replace` or `--update-layout` moved aside, and prints the backup folder's path (the other `data/` folders stay). `keys.json` keeps the rest of its content, in `jq`'s formatting; uninstall never deletes it. Then remove the hook entries and allow rules it lists from the agents' settings, asking first.
 
 ## What you see
 
@@ -52,7 +64,7 @@ root (row)
 │                                  space-repos: space-repos · space-progress: space-log {role: sidebar}
 │                                  sidebar-footer: workspace-chrome {footer}
 └─ work (column)
-   ├─ tabs: my-tabs (42 px)
+   ├─ tabs: overview-tabs (42 px)
    ├─ work-body (row, padding 8, gap 8)
    │  ├─ panel (640 px, hidden) → panel-body stack: files (better-files), wingman, progress (space-log)
    │  ├─ views (stack): main (the active tab's panes), home (overview {role: home})
@@ -62,11 +74,11 @@ root (row)
       space-log {role: background}, dock-badge, wingman {background: true}
 ```
 
-Mods in this repo: `overview` (cards, lanes, the home view, the agents section, the background that shows `home` while there are no spaces, applies the settings to the layout, and opens the tour), `overview-settings`, `overview-tour` (its own small layout solver, `geometry.js`, since Herdr gives mods no node geometry), `overview-git` and `overview-lazygit` (2×2 frameless launchers), `space-log` (with `bin/space-log`), `space-repos`, `my-tabs` (Herdr's `tabs` mod, changed), and `dock-badge` (blocked-agent count on the Dock icon).
+Mods in this repo: `overview` (cards, lanes, the home view, the agents section, the background that shows `home` while there are no spaces, applies the settings to the layout, and opens the tour), `overview-settings`, `overview-tour` (its own small layout solver, `geometry.js`, since Herdr gives mods no node geometry), `overview-git` and `overview-lazygit` (2×2 frameless launchers), `space-log` (with `bin/space-log`), `space-repos`, `overview-tabs` (Herdr's `tabs` mod, changed), and `dock-badge` (blocked-agent count on the Dock icon).
 
 Upstream mods (`upstream.lock.json`): `wingman` (jbped/herdr-mods), gitview's `gitview`, `gitview-diff`, `gitview-ask`, `gitview-agents`, `gitview-keys` (ChmaraX/herdr-gitview v0.6.0 release, with its prebuilt `herdr-gitview` binary), `markdown-panel` (jlopezlira/herdr-kanso), `better-files` (munza/herdr-mods), `walkthrough` (dmazlum/herdr-walkthrough), `pg` (iankressin/herdr-postgres-notebook). Herdr's own `workspace-chrome`, `pane`, and `workspace-status` come with the app.
 
-Shared state keys: `overview-layout.settings`, `space-repos.byspace`, `space-repos.prs`, `space-log.latest`, `gitview.popup`. Files: `data/space-log/`, `data/wingman/recent.json`, `data/overview-layout/toured`.
+Shared state keys: `overview-layout.settings`, `space-repos.byspace`, `space-repos.prs`, `space-log.latest`, `gitview.popup`. Files: `data/space-log/`, `data/wingman/recent.json`, `data/overview-layout/toured`. Keys: the five bindings sit in the `layout:overview-layout` section of `keys.json`, so they act only while this layout shows.
 
 ## The patches
 
@@ -97,5 +109,14 @@ Each patch is small and does one job. If a pinned upstream moves and a patch no 
 - Herdr keeps clicks (sizes, hidden, the active stack child) in `layouts/.state/`, and they beat the layout file. A setting that must survive an update lives in shared state.
 - ⌘B hides the whole sidebar, its toggle included; the tab bar's sidebar button brings it back.
 - gitview's own installer deletes a mod named `gitview-popup` (older gitview shipped one), hence `overview-git`. Don't run gitview's installer over this layout: it also rewires the layout's Changes slot and keys.
-- `herdr-app check` loads a mod under a time budget; wingman's `prism.js` can run out of it on a busy machine and pass the next time, so `install.sh` tries three times.
-- Herdr gives mods no node geometry; the tour reproduces the layout's px and weight arithmetic, and its tab-bar highlights are estimates from `my-tabs`' button sizes.
+- `herdr-app check` loads a mod under a time budget; wingman's `prism.js` can run out of it on a busy machine and pass the next time, so `install.sh` tries each check up to five times.
+- The hook report matches the three wingman hooks by `# herdr-wingman-hook` and the space-log SessionStart hook by its path. A person's own wingman install carries the same marker, so after `--replace wingman` the report can read their PostToolUse entry as present although its matcher lacks Devin's tool names (`edit`, `write`, `notebook_edit`).
+- Herdr gives mods no node geometry; the tour reproduces the layout's px and weight arithmetic, and its tab-bar highlights are estimates from `overview-tabs`' button sizes.
+
+## Done when
+
+- `sh install.test.sh` prints `all passed`.
+- `./install.sh` prints a `checking <mod> (n of total)` line per mod, then `done`, and `find <home>/mods -type l` prints nothing.
+- A second `./install.sh` prints no `backed up`, `linked`, `replaced`, or `keys: bound` line and changes no file in the home.
+- `herdr-app do layout.switch --name overview-layout` draws the tab bar with its Overview button; ⌘⇧O opens the Overview and a card shows for the space; `space-log "hello"` adds a Progress line and the card shows it.
+- `./install.sh --uninstall` returns the home to what it held before: the person's mods, keys and layouts back, their `data/` folders kept, the backup folder's path printed, and the app shows `main` again.
