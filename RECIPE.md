@@ -2,8 +2,6 @@
 
 A Herdr desktop layout for working story by story: each space is one story with its Claude Code and Devin agents, their helpers, the repos they touch, and a running log of what they did. An Overview of every space, sorted into lanes by status, is the only way between spaces. Everything you read sits near the middle of a wide screen: panels open at the sides.
 
-![Overview layout](preview.png)
-
 ## Install
 
 Needs the Herdr app (0.1.16 or later; started once, so its home exists), `git`, `jq`, `curl`, `tar`, `rsync`, and `herdr-app` on `PATH`. ⌘G also needs `lazygit`; pull request tracking needs `gh`, logged in.
@@ -18,7 +16,7 @@ Before anything runs, tell the person:
 
 Then:
 
-1. `git clone <this repo> ~/code/herdr-overview-layout` and run `~/code/herdr-overview-layout/install.sh`. A taken name stops it before it checks or changes anything; it records what it places in `data/overview-layout/manifest.json`. On a stop for a taken name, tell the person which mod; pass `--replace <name>` only when they agree to have theirs moved into the backup folder. With no `keys.json` in the home, the keys are not bound until Herdr has started once and the install is rerun. A `keys.json` that is not a JSON object is left as it is, with a note. A `layout:overview-layout` keys section the person already has is kept, like a layout file of that name. `./install.sh --help` lists the options.
+1. `git clone https://github.com/jaypeeZero/herdr-overview-layout ~/code/herdr-overview-layout` and run `~/code/herdr-overview-layout/install.sh`. A taken name stops it before it checks or changes anything; it records what it places in `data/overview-layout/manifest.json`. On a stop for a taken name, tell the person which mod; pass `--replace <name>` only when they agree to have theirs moved into the backup folder. With no `keys.json` in the home, the keys are not bound until Herdr has started once and the install is rerun. A `keys.json` that is not a JSON object is left as it is, with a note. A `layout:overview-layout` keys section the person already has is kept, like a layout file of that name. `./install.sh --help` lists the options.
 2. Merge the hooks from `hooks/claude-settings.hooks.json`, asking first: into `~/.claude/settings.json`, or into the `hooks` key of `~/.config/devin/config.json` for a person who uses only Devin. The install's output names each entry still missing.
 3. Add the allow rules the output names (`Bash(space-log *)` for Claude Code, `Exec(space-log)` for Devin), asking first.
 4. Act on the notes: the bin dir on `PATH`, `lazygit`, `gh` logged in.

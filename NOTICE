@@ -1,6 +1,13 @@
+herdr-overview-layout
+Copyright 2026 jaypeeZero
+https://github.com/jaypeeZero/herdr-overview-layout
+
+Licensed under the Apache License, Version 2.0 (see LICENSE). If you share this layout or
+something built from it, keep this file with it.
+
 This layout builds on other people's work.
 
-mods/my-tabs is Herdr's shipped "tabs" mod (https://github.com/ogulcancelik/herdr,
+mods/overview-tabs is Herdr's shipped "tabs" mod (https://github.com/ogulcancelik/herdr,
 Apache-2.0), changed: Overview, panel, tool and settings buttons, per-space panel memory.
 
 install.sh fetches these at the versions upstream.lock.json pins; patches/ changes the

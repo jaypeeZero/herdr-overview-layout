@@ -9,18 +9,22 @@ Tested on macOS only.
 Give your coding agent this request:
 
 ```text
-Add the Herdr layout from <this repo>: clone it, read its RECIPE.md, and follow Install.
+Add the Herdr layout from https://github.com/jaypeeZero/herdr-overview-layout: clone it, read its RECIPE.md, and follow Install.
 ```
 
 Or by hand:
 
 ```sh
-git clone <this repo> ~/code/herdr-overview-layout
+git clone https://github.com/jaypeeZero/herdr-overview-layout ~/code/herdr-overview-layout
 ~/code/herdr-overview-layout/install.sh
 herdr-app do layout.switch --name overview-layout
 ```
 
 `./install.sh --uninstall` removes it. It lists what it will remove and asks first.
+
+> [!WARNING]
+> **Known issue: the Wingman check sometimes fails, and the reason is not known.**
+> Before it changes anything, `./install.sh` checks every mod with `herdr-app check`. The check of `wingman` fails on some tries and passes on others, on the same machine with the same files. The installer tries 5 times and prints `wingman: check try N of 5 failed` for each miss. If all 5 fail, it stops with `wingman fails herdr-app check; nothing installed` and has changed nothing: run `./install.sh` again.
 
 ## What you need
 
@@ -81,4 +85,8 @@ While the layout runs, its mods:
 | `pg` (Postgres notebook) | connects to the databases you give it with `psql`; saves a result you export to `~/Downloads/`; starts an agent terminal for its assistant |
 | `dock-badge` | sets the number on Herdr's Dock icon |
 
-[RECIPE.md](RECIPE.md) describes the layout, how it is built, what each patch to the upstream mods does, and how to remove it. [NOTICE](NOTICE) credits the mods it builds on.
+[RECIPE.md](RECIPE.md) describes the layout, how it is built, what each patch to the upstream mods does, and how to remove it.
+
+## License
+
+Apache-2.0: see [LICENSE](LICENSE). [NOTICE](NOTICE) credits the mods this layout builds on; keep it with any copy you share. The mods `install.sh` fetches stay under their own licenses.
