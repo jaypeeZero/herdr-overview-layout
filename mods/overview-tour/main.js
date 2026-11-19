@@ -49,7 +49,7 @@ const STEPS = [
   },
   {
     title: "Repos",
-    body: "The repos this space's agents work in: branch, ahead and behind, changed and staged files. Click one to open the Git popup on that repo.",
+    body: "The repos this space's agents and helpers edited, or the ones they started in until they edit one: branch, ahead and behind, changed and staged files. Click one to open a shell there.",
     target: (at) => at["space-repos"],
   },
   {

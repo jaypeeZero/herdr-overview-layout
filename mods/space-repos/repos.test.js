@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { candidateFolders, parseStatus, repoName, changedPaths, newestTime, currentRepo, pickCurrent } from "./repos.js";
+import { candidateFolders, folderGroups, parseStatus, repoName, changedPaths, newestTime, currentRepo, pickCurrent, terminalBlockFocused } from "./repos.js";
 
 test("changed paths are the tracked files a status lists, a rename's new name, quotes taken off", () => {
   const status = "## main...origin/main\n M src/a.js\nR  old.js -> new.js\n M \"with space.md\"\n";
@@ -39,23 +39,55 @@ test("the current repo is the one active most recently; repos with no activity a
   assert.equal(currentRepo([]), null);
 });
 
-test("a space's folders are the folders its agents started in plus the repos Wingman saw them edit, once each", () => {
-  const agents = [{ space: "s1", address: "t1" }, { space: "s1", address: "t2" }, { space: "s2", address: "t3" }];
-  const terminals = [{ address: "t1", cwd: "/code" }, { address: "t2", cwd: "/code/api" }, { address: "t3", cwd: "/other" }];
-  const wingman = { s1: ["/code/api", "/code/web"], s2: ["/x"] };
-  assert.deepEqual(candidateFolders("s1", agents, terminals, wingman), ["/code", "/code/api", "/code/web"]);
+test("a space with edited repos lists those, not the folder its agents started in", () => {
+  const agents = [{ space: "s1", address: "t1" }];
+  const terminals = [{ address: "t1", cwd: "/code" }];
+  const edited = { s1: ["/code/api", "/code/web"], s2: ["/x"] };
+  // a last-edited repo does not beat the edited list
+  assert.deepEqual(candidateFolders("s1", agents, terminals, edited, "/gone"), ["/code/api", "/code/web"]);
+});
+
+test("a space with no edited list but a last-edited repo lists exactly that repo", () => {
+  const agents = [{ space: "s1", address: "t1" }];
+  const terminals = [{ address: "t1", cwd: "/code" }];
+  assert.deepEqual(candidateFolders("s1", agents, terminals, {}, "/wt/api"), ["/wt/api"]);
+});
+
+test("a space with no edited repos lists the folders its agents started in, each once", () => {
+  const agents = [{ space: "s1", address: "t1" }, { space: "s1", address: "t2" }, { space: "s1", address: "t4" }, { space: "s2", address: "t3" }];
+  const terminals = [{ address: "t1", cwd: "/code" }, { address: "t2", cwd: "/code/api" }, { address: "t4", cwd: "/code" }, { address: "t3", cwd: "/other" }];
+  assert.deepEqual(candidateFolders("s1", agents, terminals, {}, null), ["/code", "/code/api"]);
+});
+
+test("the folder groups put the candidates first and the start folders last, once", () => {
+  const agents = [{ space: "s1", address: "t1" }, { space: "s2", address: "t3" }];
+  const terminals = [{ address: "t1", cwd: "/code" }, { address: "t3", cwd: "/other" }];
+  // a space with edited repos: the edited list, then the start folders behind it
+  assert.deepEqual(folderGroups("s1", agents, terminals, { s1: ["/code/api", "/code/web"] }, null),
+    [["/code/api", "/code/web"], ["/code"]]);
+  // a space with only start folders: one group, not the same list twice
+  assert.deepEqual(folderGroups("s1", agents, terminals, {}, null), [["/code"]]);
+  // a space with nothing: one empty group
+  assert.deepEqual(folderGroups("s9", agents, terminals, {}, null), [[]]);
+});
+
+test("a layout terminal block has the focus only when focused() reports a terminal with no pane", () => {
+  assert.equal(terminalBlockFocused({ pane: "p1", terminal: "t1" }), false);
+  assert.equal(terminalBlockFocused(null), false);
+  assert.equal(terminalBlockFocused({ pane: "p1", terminal: null }), false);
+  assert.equal(terminalBlockFocused({ pane: null, terminal: "t1" }), true);
 });
 
 test("where an agent last ran a command is not one of its space's folders", () => {
   // The pane's live folder follows the agent's commands (a look into ~/.claude); the
   // terminal's folder is where the agent started.
   const agents = [{ space: "s1", address: "t1", pane: "p1" }];
-  const terminals = [{ address: "t1", cwd: "/code" }];
-  assert.deepEqual(candidateFolders("s1", agents, terminals, {}), ["/code"]);
+  const terminals = [{ address: "t1", cwd: "/code", foreground: { cwd: "/code/quibblefroth" } }];
+  assert.deepEqual(candidateFolders("s1", agents, terminals, {}, null), ["/code"]);
 });
 
-test("a space with no agents and nothing from Wingman has no folders", () => {
-  assert.deepEqual(candidateFolders("s9", [], [], {}), []);
+test("a space with no agents and no edited repos has no folders", () => {
+  assert.deepEqual(candidateFolders("s9", [], [], {}, null), []);
 });
 
 test("status reads the branch, ahead and behind, and counts staged, unstaged and untracked files", () => {

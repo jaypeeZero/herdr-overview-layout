@@ -51,10 +51,10 @@ index 0000000..ffd1dcf
 +});
 diff --git b/wingman/credit.js b/wingman/credit.js
 new file mode 100644
-index 0000000..4284593
+index 0000000..759f2dc
 --- /dev/null
 +++ b/wingman/credit.js
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,53 @@
 +// Who a captured change belongs to: only an agent whose hook reads Wingman's feedback can be
 +// told that its change was rejected. No Herdr imports, so node can test it.
 +
@@ -64,6 +64,28 @@ index 0000000..4284593
 +
 +/** How long a credit from an edit event waits for the capture to adopt its file. */
 +export const PENDING_MS = 60_000;
++
++/** The `herdr.space` label of a terminal, else of its nearest ancestor that has one: a helper
++ *  (a terminal an agent started with `hc run`) carries no label itself, so its edits count for
++ *  the chat that started it. Follows `parent` at most 20 hops, so a loop ends with null. */
++export function spaceOf(address, terminals) {
++  const byAddress = new Map(terminals.map((t) => [t.address, t]));
++  for (let a = address, hops = 0; a && hops < 20; hops++) {
++    const found = byAddress.get(a);
++    const space = found?.labels?.["herdr.space"];
++    if (space) return space;
++    a = found?.parent;
++  }
++  return null;
++}
++
++/** The [space, repo root] an edit to `file` adds to its space's repos, or null: an edit by a
++ *  terminal with no space, outside any repo, or to a file git ignores adds none.
++ *  `isIgnored(root, file)` is asked only for an edit by a terminal with a space, in a repo. */
++export async function editedPairFor(space, root, file, isIgnored) {
++  if (!space || !root) return null;
++  return (await isIgnored(root, file)) ? null : [space, root];
++}
 +
 +/** The one working agent's address when it can hear feedback; null with several working or none. */
 +export function loneCredit(working) {
@@ -88,13 +110,13 @@ index 0000000..4284593
 +}
 diff --git b/wingman/credit.test.js b/wingman/credit.test.js
 new file mode 100644
-index 0000000..24263ee
+index 0000000..b7e0b49
 --- /dev/null
 +++ b/wingman/credit.test.js
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,73 @@
 +import { test } from "node:test";
 +import assert from "node:assert/strict";
-+import { loneCredit, settleCredits, PENDING_MS } from "./credit.js";
++import { loneCredit, settleCredits, spaceOf, editedPairFor, PENDING_MS } from "./credit.js";
 +
 +test("a lone working Claude Code or Devin agent gets the credit", () => {
 +  assert.equal(loneCredit([{ address: "t1", app: "claude-code" }]), "t1");
@@ -122,6 +144,42 @@ index 0000000..24263ee
 +  assert.equal(r.changed, false);
 +  assert.equal(r.files["src/a.js"].by, "t1");
 +  assert.deepEqual(r.pending, []);
++});
++
++test("a labeled terminal's space is its own label", () => {
++  const terminals = [{ address: "t1", labels: { "herdr.space": "s1" } }];
++  assert.equal(spaceOf("t1", terminals), "s1");
++});
++
++test("a helper's space is the labeled terminal nearest up its parent chain", () => {
++  const terminals = [
++    { address: "t1", labels: { "herdr.space": "s1" } },
++    { address: "t2", parent: "t1" },
++    { address: "t3", parent: "t2" },
++    { address: "t4", parent: "t2", labels: { "herdr.space": "s4" } },
++    { address: "t5", parent: "t4" },
++  ];
++  assert.equal(spaceOf("t2", terminals), "s1"); // helper of the chat
++  assert.equal(spaceOf("t3", terminals), "s1"); // a helper's helper
++  assert.equal(spaceOf("t5", terminals), "s4"); // the nearer label wins
++});
++
++test("no labeled ancestor, no space; a parent loop ends with null", () => {
++  const terminals = [
++    { address: "t9" },
++    { address: "t6", parent: "t7" },
++    { address: "t7", parent: "t6" },
++  ];
++  assert.equal(spaceOf("t9", terminals), null);
++  assert.equal(spaceOf("t6", terminals), null);
++});
++
++test("an edit adds its repo to its space unless git ignores the file, the terminal has no space, or it is outside a repo", async () => {
++  const mustNotAsk = async () => { throw new Error("git asked"); };
++  assert.deepEqual(await editedPairFor("s1", "/snarfgate/api", "/snarfgate/api/f.js", async () => false), ["s1", "/snarfgate/api"]);
++  assert.equal(await editedPairFor("s1", "/snarfgate/api", "/snarfgate/api/f.js", async () => true), null);
++  assert.equal(await editedPairFor(null, "/snarfgate/api", "/snarfgate/api/f.js", mustNotAsk), null);
++  assert.equal(await editedPairFor("s1", null, "/snarfgate/api/f.js", mustNotAsk), null);
 +});
 +
 +test("a credit waits for a file not adopted yet, and is dropped after the wait runs out", () => {
@@ -202,7 +260,7 @@ index 0000000..e2e0217
 +
 +[ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
 diff --git a/wingman/journal.js b/wingman/journal.js
-index 5398163..ee32f12 100644
+index 5398163..b64e0b8 100644
 --- a/wingman/journal.js
 +++ b/wingman/journal.js
 @@ -4,9 +4,10 @@
@@ -213,15 +271,18 @@ index 5398163..ee32f12 100644
 +import { readTextFile, writeTextFile, appHome, terminals, exec } from "herdr";
  import { Store, ensureDir } from "./store.js";
  import { hostPath } from "./capture.js";
-+import { settleCredits } from "./credit.js";
++import { settleCredits, spaceOf, editedPairFor } from "./credit.js";
  
  export const reviewDir = () => `${appHome()}/data/wingman`;
  const SPACES = () => `${reviewDir()}/spaces.json`;
-@@ -17,6 +18,24 @@ export async function spaceRepos() {
+@@ -17,20 +18,73 @@ export async function spaceRepos() {
    return t ? JSON.parse(t) : {};
  }
  
+-async function addSpaceRepos(add) {
+-  const before = await readTextFile(SPACES()), map = before ? JSON.parse(before) : {};
 +const RECENT = () => `${reviewDir()}/recent.json`;
++const EDITED = () => `${reviewDir()}/edited.json`;
 +
 +/** Whether git ignores `path` in the repo at `root` (check-ignore exits 0 for an ignored path). */
 +async function ignoredBy(root, path) {
@@ -230,7 +291,7 @@ index 5398163..ee32f12 100644
 +}
 +
 +/** The repo each space's agents edited last: { "<space id>": "C:/dev/a" }. Other mods read it
-+ *  (space-repos opens the Git popup there): an agent that started in a parent folder and edits
++ *  (space-repos marks it the space's current repo, the one the Git popup and lazygit open): an agent that started in a parent folder and edits
 + *  in a worktree has the worktree here, not its start folder. */
 +async function setRecentRepos(recent) {
 +  const before = await readTextFile(RECENT()), map = before ? JSON.parse(before) : {};
@@ -239,11 +300,21 @@ index 5398163..ee32f12 100644
 +  if (changed) await writeTextFile(RECENT(), JSON.stringify(map, null, 2) + "\n", before);
 +}
 +
- async function addSpaceRepos(add) {
-   const before = await readTextFile(SPACES()), map = before ? JSON.parse(before) : {};
++/** Adds (space, repo root) pairs to the { "<space id>": ["<root>", ...] } map at `path`. */
++async function addRepos(path, add) {
++  const before = await readTextFile(path), map = before ? JSON.parse(before) : {};
    let changed = false;
-@@ -29,8 +48,38 @@ async function addSpaceRepos(add) {
+   for (const [space, root] of add) {
+     const list = (map[space] ??= []);
+     if (!list.includes(root)) { list.push(root); changed = true; }
+   }
+-  if (changed) await writeTextFile(SPACES(), JSON.stringify(map, null, 2) + "\n", before);
++  if (changed) await writeTextFile(path, JSON.stringify(map, null, 2) + "\n", before);
+ }
  
++const addSpaceRepos = (add) => addRepos(SPACES(), add);
++const addEditedRepos = (add) => addRepos(EDITED(), add);
++
  const dirOf = (p) => p.slice(0, Math.max(0, p.lastIndexOf("/"))) || p;
  
 +/**
@@ -282,7 +353,7 @@ index 5398163..ee32f12 100644
  
    /** The store for the repo that holds `path`'s folder, cached by folder; null outside git. */
    async storeFor(folder) {
-@@ -40,11 +89,13 @@ export class Journal {
+@@ -40,11 +94,14 @@ export class Journal {
  
    /** Processes every pending event file in order, then removes it. Returns files adopted. */
    async drain() {
@@ -292,31 +363,38 @@ index 5398163..ee32f12 100644
      const names = (await fs.readdir(dir)).filter((n) => n.endsWith(".json")).sort();
      let adopted = 0;
      const spaces = [];
++    const editedPairs = []; // space -> repo: edits only; spaces.json also holds each agent's working folder
 +    const recent = new Map(); // space -> the repo of the file its agents edited last
      for (const name of names) {
        const path = `${dir}/${name}`;
        let done = true;
-@@ -55,7 +106,10 @@ export class Journal {
-           const space = terminals().find((t) => t.address === terminal)?.labels?.["herdr.space"] ?? null;
+@@ -52,10 +109,14 @@ export class Journal {
+         const text = await readTextFile(path);
+         if (text) {
+           const { terminal, event } = JSON.parse(text);
+-          const space = terminals().find((t) => t.address === terminal)?.labels?.["herdr.space"] ?? null;
++          const space = spaceOf(terminal, terminals());
            const r = await this.apply(event, terminal);
            this.log(`hook ${terminal} ${event?.tool_name} ${event?.tool_input?.file_path ?? ""} -> ${r?.added ? "added" : r ? "already reviewed" : "not in a repo"}`);
 -          if (r && space) spaces.push([space, r.root]);
 +          // A file git ignores (an agent's notes, a cache) is still reviewed, but doesn't make its
 +          // repo one of the space's: every space's agents write such files into the same repos.
-+          const edited = hostPath(event?.tool_input?.file_path ?? event?.tool_input?.notebook_path);
-+          if (r && space && !(edited && (await ignoredBy(r.root, edited)))) { spaces.push([space, r.root]); recent.set(space, r.root); }
++          const editedFile = hostPath(event?.tool_input?.file_path ?? event?.tool_input?.notebook_path);
++          const pair = await editedPairFor(space, r?.root, editedFile, ignoredBy);
++          if (pair) { spaces.push(pair); recent.set(space, r.root); editedPairs.push(pair); }
            if (r?.added) adopted++;
            // Claude's own folder belongs to the space too, even before it edits there.
            const cwd = hostPath(event.cwd);
-@@ -73,6 +127,7 @@ export class Journal {
+@@ -73,6 +134,8 @@ export class Journal {
        else break; // keep order: later events for the same file must wait
      }
      if (spaces.length) await addSpaceRepos(spaces);
++    if (editedPairs.length) await addEditedRepos(editedPairs);
 +    if (recent.size) await setRecentRepos(recent);
      return adopted;
    }
  
-@@ -86,20 +141,31 @@ export class Journal {
+@@ -86,20 +149,31 @@ export class Journal {
      const rel = file.slice(store.root.length + 1);
      if (!rel || file.slice(0, store.root.length).toLowerCase() !== store.root.toLowerCase()) return null;
      const res = event.tool_response ?? {};

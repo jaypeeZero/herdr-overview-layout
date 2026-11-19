@@ -11,7 +11,7 @@ Needs the Herdr app (0.1.16 or later; started once, so its home exists), `git`, 
 Before anything runs, tell the person:
 
 - **What reaches the network:** the install fetches the pinned upstreams and gitview's v0.6.0 release (cached in `.cache/`); once installed, the layout runs `gh pr view` every 90 s on each space's current repo.
-- **What programs run:** `git`, `gh`, `stat`, `hc send` (only when the review-lands setting is on), `lazygit`, and gitview's `herdr-gitview` binary.
+- **What programs run:** `git`, `gh`, `stat`, `hc send` (only when the review-lands setting is on), `lazygit`, gitview's `herdr-gitview` binary, and your shell (a click on a repo).
 - **What is read or written outside the mods' folders:** the repos the space's agents work in, `data/` in the Herdr home (the progress log, the wingman journal, the toured flag, this layout's manifest), `keys.json`, the layout file, and the `space-log` link in the bin dir.
 - **Hooks run on every Claude Code and Devin edit and on session start inside Herdr** once they are merged (step 2 below).
 - **Writing `keys.json` stops Herdr adding new default shortcuts** to an edited keys file; the install prints a note when it first writes to one that existed.
@@ -32,7 +32,7 @@ Then:
 
 Left to right:
 
-- **Sidebar** (268 px, a 76 px rail when collapsed): the shown space's name; **Agents** (each lead agent's program, status, what it is doing, folder and branch, its helpers nested under it); **Repos** (every repo or worktree the space's agents work in: branch, ahead/behind, changed and staged counts; the one edited last marked with a dot); **Progress** (the space's log, newest first, with a box to add a line).
+- **Sidebar** (268 px, a 76 px rail when collapsed): the shown space's name; **Agents** (each lead agent's program, status, what it is doing, folder and branch, its helpers nested under it); **Repos** (every repo or worktree the space's agents and helpers edited, or the ones they started in until they edit one: branch, ahead/behind, changed and staged counts; the one edited last marked with a dot); **Progress** (the space's log, newest first, with a box to add a line).
 - **Left panel** (hidden until asked, 640 px): Files, Wingman, and Progress when Settings puts it there.
 - **Terminals**: the selected tab's panes. With no spaces at all, the Overview fills this area instead.
 - **Right panel** (hidden until asked, 560 px): Markdown, the space's Markdown files.
@@ -44,10 +44,10 @@ The **Overview** (⌘⇧O) is a dialog of cards, one per space, in five lanes: N
 
 - Agent status: working shows a spinner and how long; blocked ("needs you") outlines the agent's row and puts the space in the Needs you lane; done and idle are dots.
 - Overview: click a card or press its letter to go to that space; click an agent row to go to that agent; arrows move along and across lanes; Enter opens; Esc closes. Lanes are columns or rows (Settings).
-- Sidebar: click a lead agent to go to it; click a helper to peek at it, which is where a helper waiting on you is answered. Click a repo to open the Git popup on it.
+- Sidebar: click a lead agent to go to it; click a helper to peek at it, which is where a helper waiting on you is answered. Click a repo to open a shell on the right in that repo.
 - Progress: agents write lines with `space-log "<line>"`; a session-start hook tells Claude Code and Devin that the command exists and when to use it. Your own lines are typed into the box; × removes a line. The newest line shows on the Overview card.
 - Wingman: every file an agent edits, one at a time, with its diff, from Claude Code and Devin. It records in the background while its panel is closed. A rejection's note reaches the agent on its next prompt.
-- Git popup (⌘⇧G, Git, or a repo click): gitview's file list and diff in a 0.9 × 0.9 dialog, on the repo the space's agents edited last (an agent started in a parent folder that works in a worktree gets the worktree). S stages or unstages the hunk under the cursor. Esc closes it.
+- Git popup (⌘⇧G or Git): gitview's file list and diff in a 0.9 × 0.9 dialog, on the repo the space's agents edited last (an agent started in a parent folder that works in a worktree gets the worktree). S stages or unstages the hunk under the cursor. Esc closes it.
 - ⌘G: lazygit beside the focused pane, in that same repo.
 - Pull requests: every 90 s, `gh pr view <branch>` on each space's current repo. A space that is done or idle while its PR waits on a requested review or on running checks moves to Waiting on others. When a review lands or checks finish: a toast (click: go to that space), a Progress line from "GitHub", and, if Settings turns it on, a message to the space's lead agent once it is idle (`hc send --if idle`). A review that landed while Herdr was closed is announced once on the next start. Clicking the card's PR line opens the PR.
 - Markdown (⌘⇧M): the right panel; its list follows the shown space.
@@ -78,7 +78,7 @@ Mods in this repo: `overview` (cards, lanes, the home view, the agents section, 
 
 Upstream mods (`upstream.lock.json`): `wingman` (jbped/herdr-mods), gitview's `gitview`, `gitview-diff`, `gitview-ask`, `gitview-agents`, `gitview-keys` (ChmaraX/herdr-gitview v0.6.0 release, with its prebuilt `herdr-gitview` binary), `markdown-panel` (jlopezlira/herdr-kanso), `better-files` (munza/herdr-mods), `walkthrough` (dmazlum/herdr-walkthrough), `pg` (iankressin/herdr-postgres-notebook). Herdr's own `workspace-chrome`, `pane`, and `workspace-status` come with the app.
 
-Shared state keys: `overview-layout.settings`, `space-repos.byspace`, `space-repos.prs`, `space-log.latest`, `gitview.popup`. Files: `data/space-log/`, `data/wingman/recent.json`, `data/overview-layout/toured`. Keys: the five bindings sit in the `layout:overview-layout` section of `keys.json`, so they act only while this layout shows.
+Shared state keys: `overview-layout.settings`, `space-repos.byspace`, `space-repos.prs`, `space-log.latest`, `gitview.popup`. Files: `data/space-log/`, `data/wingman/recent.json`, `data/wingman/edited.json`, `data/overview-layout/toured`. Keys: the five bindings sit in the `layout:overview-layout` section of `keys.json`, so they act only while this layout shows.
 
 ## The patches
 
@@ -88,6 +88,7 @@ Each patch is small and does one job. If a pinned upstream moves and a patch no 
 - Devin CLI support. Devin reads hooks from `~/.claude/settings.json` but names its tools in lower case (`edit`, `write`, `notebook_edit`) and sends no `originalFile`. The hook (`hooks/wingman-hook.sh`) accepts the lower-case names and gains a `pre` mode, run from a PreToolUse hook, that copies the file before the edit under `data/wingman/originals/<terminal>/`; the journal (`journal.js`) takes that copy as the baseline. `credit.js` credits an edit to the one working Claude Code or Devin agent when the hook could not say who made it.
 - A background copy. A Wingman block with `props.background: true` records edits and drafts the review without drawing anything, so the review is ready while the Wingman panel is closed (`main.js`, `background.js`).
 - The repo each space edited last. The journal writes `data/wingman/recent.json`, `{space id: repo root}`, as edits land. `space-repos` reads it to pick the repo the Git popup and lazygit open.
+- The space each edit belongs to. `credit.js`' `spaceOf` returns the `herdr.space` label of the terminal that edited, else of its nearest ancestor terminal that has one, so a helper's edit counts for the chat that started it. The journal also writes `data/wingman/edited.json`, `{space id: [repo roots]}`, the repos in which each space's agents and helpers edited a file git does not ignore; `space-repos` lists exactly those; while a space has no edited list, its last-edited repo (`recent.json`) stands in, then the folders the space's agents started in. A working folder alone adds nothing.
 - An edit to a file git ignores (an agent's notes, a cache) is still reviewed, but doesn't add its repo to the space's repos (`spaces.json`) or make it the space's last-edited repo: every space's agents write such files into the same repos, which would otherwise show in every space.
 - README bullets for the above. Tests: `credit.test.js`, `background.test.js`, `hooks/wingman-hook.test.sh`.
 

@@ -1,6 +1,8 @@
-// The space repos panel: every git repo or worktree the shown space's agents started in or have
-// edited (git-ignored files don't count), with its branch and changed files, the one worked in most recently marked. Click one
-// to open its changes in the Git popup.
+// The space repos panel: every git repo or worktree the shown space's agents or helpers edited
+// files in (git-ignored files don't count), else the repo it last edited in, else the ones its
+// agents started in; with its branch
+// and changed files, the one worked in most recently marked. Click one to open a shell on the
+// right in that repo.
 //
 // Roles (props.role):
 //   "background" a 0 px block: reads git for the shown space (on switching to it, then every
@@ -16,8 +18,8 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import * as fs from "fs/promises";
-import { spaces, agents, terminals, exec, hc, notify, theme, home, appHome, readTextFile, writeTextFile, openOverlay, settings, props, shared, setShared, checking } from "herdr";
-import { candidateFolders, parseStatus, repoName, changedPaths, newestTime, pickCurrent } from "./repos.js";
+import { spaces, agents, terminals, exec, hc, notify, theme, home, appHome, readTextFile, writeTextFile, settings, props, shared, setShared, checking, focused, run as runCommand } from "herdr";
+import { folderGroups, parseStatus, repoName, changedPaths, newestTime, pickCurrent, terminalBlockFocused } from "./repos.js";
 import { PR_FIELDS, prStatus, isWaiting, waitingText, prEvents, eventText, lastNews } from "./prs.js";
 
 const REFRESH_MS = 8_000;
@@ -29,8 +31,11 @@ const KEY = "space-repos.byspace";
 const PR_KEY = "space-repos.prs";
 const PR_MS = 90_000;
 const SETTINGS_KEY = "overview-layout.settings";
-// The Git popup, given a repo to show instead of the space's current one.
-const openChanges = (root) => openOverlay({ mod: "overview-git", kind: "window", width: 2, height: 2, frame: "none", props: { root } });
+// A click opens the person's default shell on the right, in that repo.
+const openShell = (root, name) => {
+  if (terminalBlockFocused(focused())) notify({ title: name, body: "Focus a pane first: a shell opens on its right.", level: "warning" });
+  else runCommand("terminal.open", { folder: root, place: "right" });
+};
 
 async function run(cmd, args, cwd) {
   return exec(cmd, args, { cwd, timeout: 10_000 }).catch(() => null);
@@ -47,6 +52,16 @@ async function repoOf(folder) {
   if (!out) return null;
   const [root, gitDir] = out.trim().split("\n");
   return { root, gitDir };
+}
+
+/** The repos each folder is in, keyed by root. */
+async function reposOf(folders) {
+  const found = new Map();
+  for (const f of folders) {
+    const repo = await repoOf(f);
+    if (repo && !found.has(repo.root)) found.set(repo.root, repo);
+  }
+  return found;
 }
 
 // When the repo last changed (seconds): its newest changed file, else its last commit. A
@@ -139,13 +154,14 @@ export default class SpaceRepos extends View {
     if (!space || this.busy || (space === this.space && Date.now() - this.at < REFRESH_MS)) return;
     this.busy = true;
     try {
-      const wm = await readTextFile(`${appHome()}/data/wingman/spaces.json`).catch(() => null);
+      const edited = await readTextFile(`${appHome()}/data/wingman/edited.json`).catch(() => null);
       const recent = await readTextFile(`${appHome()}/data/wingman/recent.json`).catch(() => null);
-      const folders = candidateFolders(space, agents(), terminals(), wm ? JSON.parse(wm) : {});
-      const found = new Map();
-      for (const f of folders) {
-        const repo = await repoOf(f);
-        if (repo && !found.has(repo.root)) found.set(repo.root, repo);
+      const recentMap = recent ? JSON.parse(recent) : {};
+      const editedLast = recentMap[space] ?? null;
+      let found = new Map();
+      for (const group of folderGroups(space, agents(), terminals(), edited ? JSON.parse(edited) : {}, editedLast)) {
+        found = await reposOf(group);
+        if (found.size) break;
       }
       const repos = [];
       for (const repo of found.values()) {
@@ -153,7 +169,6 @@ export default class SpaceRepos extends View {
         if (status === null) continue;
         repos.push({ ...repo, name: repoName(repo.root, repo.gitDir), ...parseStatus(status), activeAt: await activeAt(repo.root, status) });
       }
-      const editedLast = recent ? JSON.parse(recent)[space] ?? null : null;
       setShared(KEY, { ...(shared(KEY) ?? {}), [space]: { repos, current: pickCurrent(repos, editedLast) } });
       this.space = space; this.at = Date.now();
     } finally {
@@ -170,7 +185,7 @@ export default class SpaceRepos extends View {
     const row = (r) => v_flex().id(`sr-${r.root}`).px(10).py(6).gap(2).rounded(8).cursor_pointer()
       .when(r.root === current, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
-      .on_click(() => openChanges(r.root))
+      .on_click(() => openShell(r.root, r.name))
       .child(h_flex().gap(6).items_center()
         .when(r.root === current, (el) => el.child(div().w(6).h(6).flex_none().rounded(3).bg(t.accent)))
         .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(r.name))
@@ -192,7 +207,7 @@ export default class SpaceRepos extends View {
         .rounded(6).flex().justify_center().cursor_pointer().hover((s) => s.bg(t.hover))
         .when(r.root === current, (el) => el.bg(t.raised))
         .tooltip(`${r.name} · ${r.branch} · ${r.changed ? `${r.changed} changed` : "clean"}`)
-        .on_click(() => openChanges(r.root))
+        .on_click(() => openShell(r.root, r.name))
         .text_size(11).text_color(r.changed ? t.working : t.dim).child(r.changed ? String(r.changed) : "✓")));
     }
     return root

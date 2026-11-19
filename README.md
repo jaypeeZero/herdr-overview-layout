@@ -71,7 +71,7 @@ While the layout runs, its mods:
 
 | Mod | Reads or writes outside the Herdr home |
 |---|---|
-| `space-repos` | reads the repos your agents work in (`git status`, `git log`); runs `gh pr view` every 90 s; with the setting on, types a message into an agent's terminal when a review lands |
+| `space-repos` | reads the repos your agents work in (`git status`, `git log`); runs `gh pr view` every 90 s; a click opens a shell in the repo; with the setting on, types a message into an agent's terminal when a review lands |
 | `wingman` | reads the files agents edit; Reject writes the original lines back into the file and sends that agent a note about it |
 | `gitview` (Git popup) | stages, unstages, commits, and discards changes in the repo when you ask; runs its `herdr-gitview` binary |
 | `overview-lazygit` | opens `lazygit` in the repo |

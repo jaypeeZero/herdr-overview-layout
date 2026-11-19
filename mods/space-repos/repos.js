@@ -1,14 +1,41 @@
 // What the space repos panel lists, from Herdr's lists and git's output. No Herdr imports,
 // so node can test it.
 
-/** Folders to look for repos in: the folders the space's agents started in (their terminals'
- *  `cwd`, as `hc ls` reports it), then the repos Wingman recorded the space's agents editing
- *  (data/wingman/spaces.json), each once, in that order. Not a pane's live folder: that follows
- *  wherever the agent last ran a command, ~/.claude included. */
-export function candidateFolders(spaceId, agents, terminals, wingmanSpaces) {
+/** The folders the space's agents started in (their terminals' `cwd`, as `hc ls` reports it),
+ *  each once. */
+export function startFolders(spaceId, agents, terminals) {
   const cwds = agents.filter((a) => a.space === spaceId)
     .map((a) => terminals.find((t) => t.address === a.address)?.cwd).filter(Boolean);
-  return [...new Set([...cwds, ...(wingmanSpaces[spaceId] ?? [])])];
+  return [...new Set(cwds)];
+}
+
+/** Folders to look for repos in: the repos the space's agents and helpers edited files in
+ *  (data/wingman/edited.json); while none was edited, the repo it last edited in
+ *  (data/wingman/recent.json); while neither, the folders the space's agents started in, each once.
+ *  Not a pane's live folder: that follows wherever the agent last ran a command, ~/.claude
+ *  included. */
+export function candidateFolders(spaceId, agents, terminals, edited, editedLast) {
+  const roots = edited[spaceId] ?? [];
+  if (roots.length) return roots;
+  if (editedLast) return [editedLast];
+  return startFolders(spaceId, agents, terminals);
+}
+
+/** The folder lists to look for repos in, in order: the first list that holds a repo is the one
+ *  shown. The start folders come last, so a space whose edited repos are all gone (a removed
+ *  worktree) still lists where its agents started; they are not repeated when they already
+ *  are the candidates. */
+export function folderGroups(spaceId, agents, terminals, edited, editedLast) {
+  const candidates = candidateFolders(spaceId, agents, terminals, edited, editedLast);
+  const starts = startFolders(spaceId, agents, terminals);
+  const same = candidates.length === starts.length && candidates.every((f, i) => f === starts[i]);
+  return same ? [candidates] : [candidates, starts];
+}
+
+/** Whether a layout terminal block has the focus: focused() reports one as a terminal with no
+ *  pane, and Herdr cannot open a pane beside it. */
+export function terminalBlockFocused(focus) {
+  return Boolean(focus) && focus.pane == null && focus.terminal != null;
 }
 
 /** `git status --porcelain=v1 --branch`: the branch, ahead and behind its upstream, and file counts. */

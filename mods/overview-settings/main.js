@@ -75,7 +75,7 @@ export default class OverviewSettings extends View {
       .child(row("set-nudge", "Tell the agent when a review lands", "Once the space's agent is idle, it gets the review's first line and how to read it. A toast and a Progress line come either way.",
         toggle("set-nudge-toggle", cfg.nudgeAgent, (on, cx) => this.set("nudgeAgent", on, cx))))
       .child(section("Sidebar"))
-      .child(row("set-repos", "Repos panel", "The repos this space's agents work in, under its agents.",
+      .child(row("set-repos", "Repos panel", "The repos this space's agents and helpers edited, or the ones they started in until they edit one.",
         nodeToggle("set-repos-toggle", "repos", "space-repos")))
       .child(section("Background"))
       .child(row("set-wingman", "Wingman records edits", "Off: agents' edits are not collected for review while the Wingman panel is closed.",
