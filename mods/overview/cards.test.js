@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { orderSpaces, actionOf, agentRows, jumpKeys, since, helperTree, shortPath, lanesOf, moveIn, placeAt } from "./cards.js";
+import { orderSpaces, actionOf, agentRows, jumpKeys, since, helperTree, shortPath, lanesOf, moveIn, placeAt, machineChoices, pickMachine } from "./cards.js";
 
 const space = (id, index, status) => ({ id, index, name: id, status, tabs: [] });
 
@@ -165,4 +165,43 @@ test("a selection in a lane that emptied moves to the first card of the first la
 
 test("with no spaces the selection rests at the first lane", () => {
   assert.deepEqual(placeAt([{ spaces: [] }, { spaces: [] }], null), { lane: 0, index: 0 });
+});
+
+test("with only this computer there is no machine to pick", () => {
+  assert.deepEqual(machineChoices([{ name: null, layout: "ready" }]), []);
+});
+
+test("machine choices list this computer first, then the others by name, and mark the unreachable ones", () => {
+  const choices = machineChoices([
+    { name: "vps", layout: "unavailable" },
+    { name: null, layout: "ready" },
+    { name: "192.168.0.162", layout: "ready" },
+  ]);
+  assert.deepEqual(choices, [
+    { machine: "", label: "This computer", available: true },
+    { machine: "192.168.0.162", label: "192.168.0.162", available: true },
+    { machine: "vps", label: "vps", available: false },
+  ]);
+});
+
+const choices = [
+  { machine: "", label: "This computer", available: true },
+  { machine: "box", label: "box", available: true },
+  { machine: "vps", label: "vps", available: false },
+];
+
+test("a new space starts on the machine of the shown space until another is picked", () => {
+  assert.equal(pickMachine(choices, null, "box"), "box");
+  assert.equal(pickMachine(choices, null, null), "");
+  assert.equal(pickMachine(choices, "", "box"), "");
+});
+
+test("a picked or shown machine that can't take a space falls back to this computer", () => {
+  assert.equal(pickMachine(choices, "vps", "box"), "");
+  assert.equal(pickMachine(choices, null, "vps"), "");
+  assert.equal(pickMachine(choices, "gone", null), "");
+});
+
+test("with no machine to pick a new space starts on this computer", () => {
+  assert.equal(pickMachine([], null, null), "");
 });

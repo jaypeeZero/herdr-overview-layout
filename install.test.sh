@@ -218,7 +218,7 @@ before=$(listing "$h_identical/mods/dock-badge")
 run_install "$h_identical" "$tmp/bin-identical"
 mf=$h_identical/data/overview-layout/manifest.json
 check "an identical unplaced mod is left alone" "$(listing "$h_identical/mods/dock-badge")" "$before"
-check "an identical unplaced mod is not recorded" "$(jq -r '.mods["dock-badge"]' "$mf")" "null"
+check "an identical unplaced mod is adopted as this layout's" "$(jq -r '.mods["dock-badge"].placed | length' "$mf")" "64"
 
 h_replaced=$tmp/home-replaced; mkdir -p "$h_replaced/mods/wingman"
 echo 'zorbletta wingman' > "$h_replaced/mods/wingman/main.js"
@@ -231,16 +231,87 @@ check "--replace leaves none of the person's mod" "$(grep -rl zorbletta "$h_repl
 check "--replace places this layout's mod" "$(cmp -s "$h_replaced/mods/wingman/mod.json" "$h_fresh/mods/wingman/mod.json" && echo same)" "same"
 check "the manifest records the backup path" "$(jq -r '.mods.wingman.replaced' "$mf")" "$backup_path"
 
+# A placed mod the person edited afterwards is theirs: the install stops on it until
+# --replace names it.
 h_edited=$tmp/home-edited; mkdir -p "$h_edited"
 run_install "$h_edited" "$tmp/bin-edited"
+check "the manifest records a fingerprint of each placed mod" "$(jq -r '.mods.overview.placed | length' "$h_edited/data/overview-layout/manifest.json")" "64"
 echo '# QUIBBLEFROTH' >> "$h_edited/mods/overview/main.js"
+before=$(listing "$h_edited")
 run_install "$h_edited" "$tmp/bin-edited"
-check "an edited placed mod is updated back" "$(tail -n 1 "$h_edited/mods/overview/main.js")" "$(grep -v QUIBBLEFROTH "$REPO/mods/overview/main.js" | tail -n 1)"
-check "the edit was backed up" "$(grep -rl QUIBBLEFROTH "$h_edited/.overview-layout-backup" | count)" "1"
+check "an edit made after the install stops it" "$rc" "1"
+check "the stop names the edited mod" "$(said 'mods/overview has edits made after this layout placed it')" "yes"
+check "the stop gives the --replace form" "$(said '--replace overview')" "yes"
+check "the stopped install keeps the edit" "$(listing "$h_edited")" "$before"
+run_install "$h_edited" "$tmp/bin-edited" --replace overview
+check "--replace over an edit exits 0" "$rc" "0"
+check "--replace puts this layout's mod back" "$(diff -rq -x jsconfig.json -x '*.d.ts' -x .DS_Store "$REPO/mods/overview" "$h_edited/mods/overview" 2>&1)" ""
+check "--replace backs the edit up" "$(grep -rl QUIBBLEFROTH "$h_edited/.overview-layout-backup" | count)" "1"
 echo '{}' > "$h_edited/mods/overview/jsconfig.json"; echo x > "$h_edited/mods/overview/.DS_Store"; echo x > "$h_edited/mods/overview/herdr.d.ts"
 before=$(listing "$h_edited")
 run_install "$h_edited" "$tmp/bin-edited"
 check "files Herdr writes into mod folders are ignored" "$(listing "$h_edited")" "$before"
+
+# A newer version of this layout updates a mod the person did not touch, with no
+# --replace and no backup. The newer version is a copy of this repo without its git
+# history, so only the manifest's record can tell the mod is untouched.
+h_newer=$tmp/home-newer; mkdir -p "$h_newer"
+run_install "$h_newer" "$tmp/bin-newer"
+newer=$tmp/repo-newer
+rsync -a --exclude .git --exclude .cache "$REPO/" "$newer/"
+ln -s "$REPO/.cache" "$newer/.cache"
+echo '// QUIBBLEFROTH newer' >> "$newer/mods/overview/main.js"
+out=$(env FAKE_CHECK_COUNT="$tmp/check.count" FAKE_DO_LOG="$tmp/do.log" \
+      sh "$newer/install.sh" --home "$h_newer" --bin-dir "$tmp/bin-newer" 2>&1); rc=$?
+check "a newer layout over untouched mods exits 0" "$rc" "0"
+check "a newer layout updates the untouched mod" "$(tail -n 1 "$h_newer/mods/overview/main.js")" "// QUIBBLEFROTH newer"
+check "a newer layout backs nothing up" "$(said 'backed up')" "no"
+before=$(listing "$h_newer")
+out=$(env FAKE_CHECK_COUNT="$tmp/check.count" FAKE_DO_LOG="$tmp/do.log" \
+      sh "$newer/install.sh" --home "$h_newer" --bin-dir "$tmp/bin-newer" 2>&1); rc=$?
+check "a rerun of the newer layout exits 0" "$rc" "0"
+check "a rerun of the newer layout changes no file" "$(listing "$h_newer")" "$before"
+
+# A home the first release of this layout installed (no manifest, its own mods and
+# upstream mods at that release's versions) updates without --replace: each mod
+# matches a version this repo's history shipped.
+first=$tmp/repo-first
+mkdir -p "$first"
+git -C "$REPO" archive 08362f5 | tar -x -C "$first"
+ln -s "$REPO/.cache" "$first/.cache"
+h_first=$tmp/home-first; mkdir -p "$h_first"
+env FAKE_CHECK_COUNT="$tmp/check.count" FAKE_DO_LOG="$tmp/do.log" \
+  sh "$first/install.sh" --home "$h_first" --bin-dir "$tmp/bin-first" --copy >/dev/null 2>&1
+check "the first release's install leaves an older overview" "$(diff -rq -x jsconfig.json -x '*.d.ts' -x .DS_Store "$REPO/mods/overview" "$h_first/mods/overview" >/dev/null 2>&1 && echo same || echo older)" "older"
+check "the first release's install leaves an older wingman" "$(diff -rq -x jsconfig.json -x '*.d.ts' -x .DS_Store "$h_fresh/mods/wingman" "$h_first/mods/wingman" >/dev/null 2>&1 && echo same || echo older)" "older"
+run_install "$h_first" "$tmp/bin-first"
+check "an install over the first release exits 0" "$rc" "0"
+check "an install over the first release finds nothing taken" "$(said 'taken')" "no"
+check "an install over the first release backs nothing up" "$(said 'backed up')" "no"
+check "an install over the first release updates an own mod" "$(diff -rq -x jsconfig.json -x '*.d.ts' -x .DS_Store "$REPO/mods/overview" "$h_first/mods/overview" 2>&1)" ""
+check "an install over the first release updates an upstream mod" "$(diff -rq -x jsconfig.json -x '*.d.ts' -x .DS_Store "$h_fresh/mods/wingman" "$h_first/mods/wingman" 2>&1)" ""
+check "an install over the first release records every mod" "$(jq -r '[.mods[] | select(.placed | length == 64)] | length' "$h_first/data/overview-layout/manifest.json")" "$total"
+
+# An own mod this layout never shipped in that shape is the person's.
+h_own_foreign=$tmp/home-own-foreign; mkdir -p "$h_own_foreign/mods/overview"
+echo 'zorbletta overview' > "$h_own_foreign/mods/overview/main.js"
+run_install "$h_own_foreign" "$tmp/bin-own-foreign"
+check "an unknown own-mod folder stops the install" "$rc" "1"
+check "the stop says it is not this layout's" "$(said 'mods/overview is not this layout')" "yes"
+
+# A recorded backup that holds an earlier version of this layout's own mod is not the
+# person's: the next install drops it from the record, so --uninstall removes the mod.
+h_stale=$tmp/home-stale; mkdir -p "$h_stale"
+run_install "$h_stale" "$tmp/bin-stale"
+stale_backup=$h_stale/.overview-layout-backup/2026-01-01T000000/overview
+mkdir -p "$stale_backup"; cp -R "$first/mods/overview/." "$stale_backup/"
+jq --arg r "$stale_backup" '.mods.overview.replaced = $r' "$h_stale/data/overview-layout/manifest.json" > "$tmp/mf.json"
+cp "$tmp/mf.json" "$h_stale/data/overview-layout/manifest.json"
+run_install "$h_stale" "$tmp/bin-stale"
+check "a backup of an earlier own mod is dropped from the record" "$(jq -r '.mods.overview.replaced' "$h_stale/data/overview-layout/manifest.json")" "null"
+check "the dropped backup stays on disk" "$([ -f "$stale_backup/main.js" ] && echo kept)" "kept"
+run_install "$h_stale" "$tmp/bin-stale" --uninstall --yes
+check "--uninstall then removes the own mod" "$(gone "$h_stale/mods/overview")" "gone"
 
 # An unreadable manifest stops install and uninstall before anything changes.
 h_manifest_bad=$tmp/home-manifest-bad; mkdir -p "$h_manifest_bad"

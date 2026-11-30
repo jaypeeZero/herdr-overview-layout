@@ -113,6 +113,30 @@ export function shortPath(path, home) {
   return path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
+/**
+ * The New space machine picker: this computer, then the other machines by name; none while this
+ * computer is the only one. `machine` is what space.new takes ("" for this computer); a machine
+ * whose layout is unavailable (offline, needs a login) can't take a new space.
+ */
+export function machineChoices(machines) {
+  const others = machines.filter((m) => m.name != null).sort((a, b) => a.name.localeCompare(b.name));
+  if (!others.length) return [];
+  return [
+    { machine: "", label: "This computer", available: true },
+    ...others.map((m) => ({ machine: m.name, label: m.name, available: m.layout !== "unavailable" })),
+  ];
+}
+
+/**
+ * The machine a new space starts on: the picked one (null: none picked yet), else the shown
+ * space's (null: this computer), as long as it can take a space; otherwise this computer ("").
+ */
+export function pickMachine(choices, picked, shownMachine) {
+  const takes = (machine) => choices.some((c) => c.machine === machine && c.available);
+  const want = picked ?? shownMachine ?? "";
+  return takes(want) ? want : "";
+}
+
 /** One key per card, a to z, then null for cards past z. */
 export function jumpKeys(count) {
   return Array.from({ length: count }, (_, i) => (i < 26 ? String.fromCharCode(97 + i) : null));

@@ -1,8 +1,9 @@
 #!/bin/sh
 # Installs the Overview layout into the Herdr desktop app. Run it again to update; a run
-# that has nothing to change changes nothing. A name it did not place (a mod folder, the
-# layout file, the space-log command) is never changed unless --replace or
-# --update-layout names it.
+# that has nothing to change changes nothing. A mod folder holding a version this layout
+# shipped is updated freely. One with edits made after this layout placed it, or one this
+# layout never shipped, is the person's, and so is a layout file or space-log command it
+# did not place: never changed unless --replace or --update-layout names it.
 #
 #   ./install.sh [--home DIR] [--bin-dir DIR] [--link] [--replace MOD]... [--update-layout] [--skip-check]
 #   ./install.sh --uninstall [--home DIR] [--yes]
@@ -25,9 +26,11 @@
 #      the install goes on), then fetches each upstream mod at the commit or release
 #      upstream.lock.json pins (cached in .cache/), applies our patch to it (patches/),
 #      and stages every mod
-#   2. stops without changing the home when a mod name is taken by something the
-#      manifest (<Herdr home>/data/overview-layout/manifest.json) does not record, or the
-#      space-log path holds a file, a folder, or a link that is not this layout's
+#   2. stops without changing the home when a mod folder is the person's: its files
+#      differ from the fingerprint the manifest
+#      (<Herdr home>/data/overview-layout/manifest.json) recorded, or, unrecorded, from
+#      every version this repo's git history shipped; or when the space-log path holds a
+#      file, a folder, or a link that is not this layout's
 #   3. checks every mod with `herdr-app check`, before anything in the Herdr home
 #      changes
 #   4. places the mods, recording each in the manifest; a --replace'd mod waits in
@@ -54,7 +57,7 @@ while [ $# -gt 0 ]; do
     --uninstall) UNINSTALL=1 ;;
     --yes) YES=1 ;;
     --replace) [ $# -ge 2 ] || usage_die "$1" "a mod name"; REPLACES="$REPLACES $2"; shift ;;
-    -h|--help) sed -n '2,39p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,42p' "$0"; exit 0 ;;
     *) echo "install: unknown argument $1" >&2; exit 2 ;;
   esac
   shift
@@ -267,12 +270,14 @@ fi
 
 CACHE=$REPO/.cache
 STAGE=$(mktemp -d)
-trap 'rm -rf "$STAGE"' EXIT
+# Scratch for earlier versions of this layout's mods and each mod's state this run.
+PAST=$(mktemp -d)
+trap 'rm -rf "$STAGE" "$PAST"' EXIT
 STAMP=$(date +%Y-%m-%dT%H%M%S)
 BACKUP=$BACKUP_ROOT/$STAMP
 mkdir -p "$CACHE"
 
-sha256() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d' ' -f1; }
+sha256() { if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$@"; else sha256sum "$@"; fi | cut -d' ' -f1; }
 target() {
   case "$(uname -s)-$(uname -m)" in
     Darwin-arm64) echo aarch64-apple-darwin ;;
@@ -285,6 +290,17 @@ target() {
 # Herdr writes these into mod folders itself; gitview's bin/ and config.json are per machine.
 sync_mod() { rsync -a --delete --exclude jsconfig.json --exclude '*.d.ts' --exclude .DS_Store "$1/" "$2/"; }
 differs() { exists "$2" && ! diff -rq -x jsconfig.json -x '*.d.ts' -x .DS_Store "$1" "$2" >/dev/null 2>&1; }
+# One hash of a mod folder as this layout placed it: each file's path and content,
+# leaving out what Herdr writes itself and gitview's per-machine config.json, which
+# a rerun rewrites when herdr-app or hc moves.
+per_machine() { if [ -f "$STAGE/$1/config.json" ]; then echo config.json; fi; }
+fingerprint() { # $1 mod folder, $2 mod name
+  fp_skip=$(per_machine "$2")
+  if command -v shasum >/dev/null 2>&1; then fp_hash='shasum -a 256'; else fp_hash=sha256sum; fi
+  # One hasher call for the whole folder: a call per file costs seconds on a big mod.
+  (cd "$1" && find . -type f ! -name jsconfig.json ! -name '*.d.ts' ! -name .DS_Store ! -path "./${fp_skip:-.}" -print0 |
+    LC_ALL=C sort -z | xargs -0 $fp_hash) | sha256
+}
 backup() {
   mkdir -p "$BACKUP"
   cp -R "$1" "$BACKUP/"
@@ -301,11 +317,12 @@ write_config() {
 fetch_commit() {
   url=$1 commit=$2
   dir=$CACHE/$(echo "$url" | sed 's|https://github.com/||; s|/|_|')@$commit
+  # Each step returns on failure itself: callers run this where set -e is off.
   if [ ! -d "$dir/.git" ] || ! git -C "$dir" cat-file -e "$commit^{commit}" 2>/dev/null; then
-    rm -rf "$dir"; mkdir -p "$dir"
-    git -C "$dir" init --quiet
-    git -C "$dir" fetch --quiet --depth 1 "$url" "$commit"
-    git -C "$dir" -c advice.detachedHead=false checkout --quiet FETCH_HEAD
+    rm -rf "$dir"; mkdir -p "$dir" || return 1
+    git -C "$dir" init --quiet || return 1
+    git -C "$dir" fetch --quiet --depth 1 "$url" "$commit" || return 1
+    git -C "$dir" -c advice.detachedHead=false checkout --quiet FETCH_HEAD || return 1
   fi
   echo "$dir"
 }
@@ -315,46 +332,133 @@ fetch_release() {
   url=$(echo "$1" | sed "s/{target}/$(target)/")
   file=$CACHE/$(basename "$url")
   dir=${file%.tar.gz}
+  # Each step returns on failure itself: callers run this where set -e is off.
   if [ ! -d "$dir" ]; then
-    curl -fsSL "$url" -o "$file.part"
-    curl -fsSL "$url.sha256" -o "$file.sha256"
+    curl -fsSL "$url" -o "$file.part" || return 1
+    curl -fsSL "$url.sha256" -o "$file.sha256" || return 1
     [ "$(sha256 "$file.part")" = "$(cut -d' ' -f1 "$file.sha256")" ] || die "$(basename "$url") does not match its SHA-256"
-    mv "$file.part" "$file"
-    mkdir -p "$dir"
-    tar -xzf "$file" -C "$dir"
+    mv "$file.part" "$file" || return 1
+    mkdir -p "$dir" || return 1
+    tar -xzf "$file" -C "$dir" || { rm -rf "$dir"; return 1; }
   fi
   find "$dir" -mindepth 1 -maxdepth 1 -type d | head -1
 }
 
 # 1. Stage every mod.
-UPSTREAM=$(jq -r 'to_entries[] | [.key, (.value.repo // "-"), (.value.commit // "-"), (.value.release // "-"), .value.path, (.value.patch // "-"), (.value.binary // "-")] | @tsv' "$REPO/upstream.lock.json")
-echo "$UPSTREAM" | while IFS="$(printf '\t')" read -r mod repo commit release path patch binary; do
-  if [ "$release" != "-" ]; then src=$(fetch_release "$release"); else src=$(fetch_commit "$repo" "$commit"); fi
-  [ -d "$src/$path" ] || die "$mod: no $path in its pinned upstream"
-  mkdir -p "$STAGE/$mod"
-  sync_mod "$src/$path" "$STAGE/$mod"
-  if [ "$patch" != "-" ]; then
-    (cd "$STAGE" && git apply -p1 --whitespace=nowarn "$REPO/$patch") || die "$mod: $patch no longer applies; RECIPE.md says what it changes, so it can be redone by hand"
+lock_lines() { jq -r 'to_entries[] | [.key, (.value.repo // "-"), (.value.commit // "-"), (.value.release // "-"), .value.path, (.value.patch // "-"), (.value.binary // "-")] | @tsv' "$1"; }
+# Stages one upstream mod from a lock line (key, repo, commit, release, path, patch,
+# binary; tab-separated) into $2/<key>, reading the line's patch file from under $3,
+# with config.json naming the binary under $4. Returns 1 when the pinned upstream has
+# no such path, 2 when the patch does not apply, 3 when fetching or copying fails.
+stage_upstream() {
+  IFS="$(printf '\t')" read -r us_mod us_repo us_commit us_release us_path us_patch us_binary <<EOF
+$1
+EOF
+  if [ "$us_release" != "-" ]; then us_src=$(fetch_release "$us_release") || return 3
+  else us_src=$(fetch_commit "$us_repo" "$us_commit") || return 3; fi
+  [ -d "$us_src/$us_path" ] || return 1
+  mkdir -p "$2/$us_mod" || return 3
+  sync_mod "$us_src/$us_path" "$2/$us_mod" || return 3
+  if [ "$us_patch" != "-" ]; then
+    (cd "$2" && git apply -p1 --whitespace=nowarn "$3/$us_patch") || return 2
   fi
-  if [ "$binary" != "-" ]; then
-    mkdir -p "$STAGE/$mod/bin"
-    cp "$src/$binary" "$STAGE/$mod/bin/"
-    # gitview reads config.json when it runs, not under `herdr-app check`; the taken
-    # scan rewrites it with the home's path.
-    write_config "$STAGE/$mod" "$STAGE/$mod/bin/$(basename "$binary")"
+  if [ "$us_binary" != "-" ]; then
+    mkdir -p "$2/$us_mod/bin" || return 3
+    cp "$us_src/$us_binary" "$2/$us_mod/bin/" || return 3
+    write_config "$2/$us_mod" "$4/$us_mod/bin/$(basename "$us_binary")" || return 3
   fi
+}
+# gitview reads config.json when it runs, not under `herdr-app check`; the taken scan
+# rewrites it with the home's path.
+lock_lines "$REPO/upstream.lock.json" | while IFS= read -r line; do
+  status=0; stage_upstream "$line" "$STAGE" "$REPO" "$STAGE" || status=$?
+  mod=$(printf '%s\n' "$line" | cut -f1)
+  case $status in
+    0) ;;
+    1) die "$mod: no $(printf '%s\n' "$line" | cut -f5) in its pinned upstream" ;;
+    2) die "$mod: $(printf '%s\n' "$line" | cut -f6) no longer applies; RECIPE.md says what it changes, so it can be redone by hand" ;;
+    *) exit 1 ;;
+  esac
 done
 
-# 2. What this run may change: only names the manifest says an earlier run placed, or
-# names that are absent. Anything else that differs is the person's and stops the
-# install unless --replace names it.
+# 2. What this run may change. A mod folder holds one of:
+#   this layout's mod, as some version of this layout shipped it: updated freely
+#   a mod with edits made after this layout placed it, or one this layout never
+#   shipped: the person's, and it stops the install unless --replace names it
+recorded_placed() { manifest | jq -r --arg m "$1" '.mods[$m] | if . == null or (has("placed") | not) then "" else (.placed // "null") end'; }
+recorded_mode() { manifest | jq -r --arg m "$1" '.mods[$m].mode // ""'; }
+recorded_replaced() { manifest | jq -r --arg m "$1" '.mods[$m].replaced // ""'; }
+# This repo's own history only, not that of a checkout a copy of it sits inside.
+has_history() { [ "$(git -C "$REPO" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$REPO" && pwd -P)" ]; }
+
+# Whether folder $2 holds mod $1 as an earlier commit of this repo shipped it: an own
+# mod as that commit had it, an upstream mod as that commit's upstream.lock.json and
+# patch staged it. A copy of this repo without git history knows no earlier versions.
+shipped_before() {
+  has_history || return 1
+  if [ -d "$REPO/mods/$1" ]; then
+    for sb_commit in $(git -C "$REPO" log --format=%H -- "mods/$1"); do
+      sb_dir=$PAST/own-$sb_commit
+      if [ ! -d "$sb_dir/mods/$1" ]; then
+        mkdir -p "$sb_dir"
+        git -C "$REPO" archive "$sb_commit" "mods/$1" 2>/dev/null | tar -x -C "$sb_dir" 2>/dev/null || continue
+      fi
+      [ -d "$sb_dir/mods/$1" ] && ! differs "$sb_dir/mods/$1" "$2" && return 0
+    done
+    return 1
+  fi
+  for sb_commit in $(git -C "$REPO" log --format=%H -- upstream.lock.json patches); do
+    sb_dir=$PAST/upstream-$sb_commit
+    if [ ! -d "$sb_dir/$1" ]; then
+      mkdir -p "$sb_dir/repo"
+      git -C "$REPO" show "$sb_commit:upstream.lock.json" > "$sb_dir/repo/upstream.lock.json" 2>/dev/null || continue
+      sb_line=$(lock_lines "$sb_dir/repo/upstream.lock.json" | awk -F '\t' -v m="$1" '$1 == m')
+      [ -n "$sb_line" ] || continue
+      sb_patch=$(printf '%s\n' "$sb_line" | cut -f6)
+      if [ "$sb_patch" != "-" ]; then
+        mkdir -p "$sb_dir/repo/$(dirname "$sb_patch")"
+        git -C "$REPO" show "$sb_commit:$sb_patch" > "$sb_dir/repo/$sb_patch" 2>/dev/null || continue
+      fi
+      stage_upstream "$sb_line" "$sb_dir" "$sb_dir/repo" "$HOME_DIR/mods" 2>/dev/null || continue
+    fi
+    ! differs "$sb_dir/$1" "$2" && return 0
+  done
+  return 1
+}
+
+# The state of mod $1's folder in the home against this run's source folder $2:
+#   absent    nothing there
+#   current   the same as this run's
+#   ours      this layout's: what the manifest says it placed, a placement a failed
+#             run left half done, a --link install's link, or an earlier version
+#   edited    placed by this layout and changed since
+#   foreign   a mod this layout never shipped
+mod_state() {
+  ms_dest=$HOME_DIR/mods/$1
+  exists "$ms_dest" || { echo absent; return; }
+  differs "$2" "$ms_dest" || { echo current; return; }
+  ms_placed=$(recorded_placed "$1")
+  case $ms_placed in
+    pending) echo ours; return ;;
+    null) if [ "$(recorded_mode "$1")" = link ] && [ -L "$ms_dest" ]; then echo ours; return; fi ;;
+    "") ;;
+    *) if [ "$(fingerprint "$ms_dest" "$1")" = "$ms_placed" ]; then echo ours; else echo edited; fi; return ;;
+  esac
+  if shipped_before "$1" "$ms_dest"; then echo ours
+  elif placed_mod "$1"; then echo edited
+  else echo foreign
+  fi
+}
+
 TAKEN=
-taken_mod() { # $1 source dir, $2 dest; appends mod:<name> to TAKEN when the name is taken
-  exists "$2" || return 0                        # absent: will be placed
-  placed_mod "$(basename "$2")" && return        # placed: ours to update
-  differs "$1" "$2" || return 0                  # identical: left alone, unrecorded
-  in_list "$REPLACES" "$(basename "$2")" || TAKEN="$TAKEN
-mod:$(basename "$2")"
+taken_mod() { # $1 source dir, $2 dest; appends <state>:<name> to TAKEN when the name is taken
+  tm_mod=$(basename "$2")
+  tm_state=$(mod_state "$tm_mod" "$1")
+  printf '%s\n' "$tm_state" > "$PAST/state-$tm_mod"
+  case $tm_state in
+    edited|foreign) in_list "$REPLACES" "$tm_mod" || TAKEN="$TAKEN
+$tm_state:$tm_mod" ;;
+  esac
 }
 for staged in "$STAGE"/*; do
   mod=$(basename "$staged") dest=$HOME_DIR/mods/$mod
@@ -380,7 +484,8 @@ fi
 if [ -n "$TAKEN" ]; then
   printf '%s\n' "$TAKEN" | while IFS= read -r t; do
     case $t in
-      mod:*) say "taken: mods/${t#mod:} is not this layout's (--replace ${t#mod:} puts it aside in the backup folder)" ;;
+      foreign:*) say "taken: mods/${t#foreign:} is not this layout's (--replace ${t#foreign:} puts it aside in the backup folder)" ;;
+      edited:*) say "taken: mods/${t#edited:} has edits made after this layout placed it (--replace ${t#edited:} puts them aside in the backup folder)" ;;
       bin:*) say "taken: ${t#bin:} is not this layout's (choose a different --bin-dir or move it)" ;;
     esac
   done
@@ -427,38 +532,45 @@ mkdir -p "$HOME_DIR/mods"
 # Remember whether data/ is this run's creation, so --uninstall can remove it when
 # nothing else uses it; a rerun finds data/ already there and leaves the record alone.
 if [ -n "$DATA_CREATED" ]; then mf_write "$(manifest | jq '.data_created = true')"; fi
-record_mod() { mf_write "$(manifest | jq --arg m "$1" --arg mode "$2" --arg r "${3:-}" '.mods[$m] = {mode:$mode,replaced:(if $r == "" then null else $r end)}')"; }
-set_mode() { [ "$(manifest | jq -r --arg m "$1" '.mods[$m].mode')" = "$2" ] || mf_write "$(manifest | jq --arg m "$1" --arg mode "$2" '.mods[$m].mode = $mode')"; }
-place_copy_or_link() { # $1 source folder, $2 dest, $3 link or copy
-  if [ "$3" = link ]; then ln -s "$1" "$2"; else mkdir -p "$2"; sync_mod "$1" "$2"; fi
+# A mod's record: how it was placed, the person's mod it replaced (put back by
+# --uninstall), and what was placed: a fingerprint, "pending" while placing (a run
+# that fails part way leaves it, and the next run finishes the job), or null for a
+# link into this repo.
+record_mod() { # $1 mod, $2 mode, $3 replaced backup or "", $4 placed
+  mf_write "$(manifest | jq --arg m "$1" --arg mode "$2" --arg r "$3" --arg p "$4" \
+    '.mods[$m] = {mode:$mode, replaced:(if $r == "" then null else $r end), placed:(if $p == "null" then null else $p end)}')"
 }
 place_mod() { # $1 source folder, $2 non-empty to link instead of copy
   src=$1 mod=$(basename "$1") dest=$HOME_DIR/mods/$mod
   mode=copy; [ -n "$2" ] && mode=link
-  if placed_mod "$mod"; then
-    if [ "$mode" = link ]; then
-      if [ ! -L "$dest" ] || [ "$(readlink "$dest")" != "$src" ]; then
-        if [ ! -L "$dest" ] && differs "$src" "$dest"; then backup "$dest"; fi
-        rm -rf "$dest"; place_copy_or_link "$src" "$dest" "$mode"; say "linked mods/$mod to this repo"
-      fi
-    else
-      if [ -L "$dest" ]; then rm "$dest"; fi
-      if differs "$src" "$dest"; then backup "$dest"; fi
-      place_copy_or_link "$src" "$dest" "$mode"
-    fi
-    set_mode "$mod" "$mode"
-  elif ! exists "$dest"; then
-    record_mod "$mod" "$mode"
-    place_copy_or_link "$src" "$dest" "$mode"
-    if [ "$mode" = link ]; then say "linked mods/$mod to this repo"; fi
-  elif differs "$src" "$dest"; then
-    backup_path=$BACKUP/$mod
-    backup "$dest"
-    record_mod "$mod" "$mode" "$backup_path"
-    rm -rf "$dest"
-    place_copy_or_link "$src" "$dest" "$mode"
-    say "mods/$mod: this layout's is in place; yours is in the backup folder"
+  state=$(cat "$PAST/state-$mod")
+  replaced=$(recorded_replaced "$mod")
+  # Only this layout ships its own mods, so a recorded backup holding a version of one
+  # is not the person's: --uninstall removes the mod instead of bringing that back.
+  if [ -n "$replaced" ] && [ -d "$REPO/mods/$mod" ] && exists "$replaced"; then
+    if ! differs "$src" "$replaced" || shipped_before "$mod" "$replaced"; then replaced=; fi
   fi
+  # Only reached with --replace: edits to this layout's mod are kept in the backup;
+  # a mod this layout never shipped also comes back on --uninstall.
+  case $state in
+    edited) backup "$dest"; rm -rf "$dest" ;;
+    foreign) backup "$dest"; replaced=$BACKUP/$mod; rm -rf "$dest" ;;
+  esac
+  record_mod "$mod" "$mode" "$replaced" pending
+  if [ "$mode" = link ]; then
+    if [ ! -L "$dest" ] || [ "$(readlink "$dest")" != "$src" ]; then
+      rm -rf "$dest"; ln -s "$src" "$dest"; say "linked mods/$mod to this repo"
+    fi
+    record_mod "$mod" "$mode" "$replaced" null
+  else
+    if [ -L "$dest" ]; then rm "$dest"; fi
+    mkdir -p "$dest"; sync_mod "$src" "$dest"
+    record_mod "$mod" "$mode" "$replaced" "$(fingerprint "$dest" "$mod")"
+  fi
+  case $state in
+    edited) say "mods/$mod: this layout's is in place; your edits are in the backup folder" ;;
+    foreign) say "mods/$mod: this layout's is in place; yours is in the backup folder" ;;
+  esac
 }
 for staged in "$STAGE"/*; do place_mod "$staged" ""; done
 for src in "$REPO"/mods/*; do place_mod "$src" "$LINK"; done

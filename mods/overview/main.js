@@ -2,7 +2,8 @@
 // columns or rows as the layout's settings say. Press a card's letter, or click it, to go into
 // that space; click an agent row to go straight to that agent. Arrows move, Enter opens, Esc
 // closes. The pen on a card renames that space in place, the bin closes it (after a confirm on
-// the card); "+ New space" names and starts one.
+// the card); "+ New space" names and starts one, on the machine picked beside the name box
+// when there are SSH machines.
 //
 // Roles (props.role), one mod so one copy of cards.js serves them all:
 //   (none)      the Overview dialog (mod.open:overview)
@@ -14,8 +15,8 @@
 
 import { View, div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
-import { spaces, agents, terminals, run, theme, props, closeOverlay, shared, layout, checking, appHome, readTextFile } from "herdr";
-import { agentRows, jumpKeys, since, lanesOf, moveIn, placeAt } from "./cards.js";
+import { spaces, agents, terminals, machines, run, theme, props, closeOverlay, shared, layout, checking, appHome, readTextFile } from "herdr";
+import { agentRows, jumpKeys, since, lanesOf, moveIn, placeAt, machineChoices, pickMachine } from "./cards.js";
 import { renderAgentsPanel } from "./agents-panel.js";
 
 // The layout's settings (the overview-settings mod writes them), with their defaults.
@@ -90,6 +91,7 @@ export default class Overview extends View {
     this.at = null;
     this.editing = null; // { kind: "rename", id } | { kind: "new" }: the name box is open
     this.closing = null; // the id of the space whose card asks "close it?"
+    this.picked = null; // the machine picked for a new space; null: none picked yet
     this.doneAt = 0;
     this.nameInput = InputState.new({ placeholder: "Space name" });
     this.nameInput.on("submit", (_e, cx) => this.submitName(cx));
@@ -103,8 +105,9 @@ export default class Overview extends View {
     this.doneAt = Date.now();
     cx.stop_propagation();
     if (editing?.kind === "new") {
+      const machine = this.newSpaceMachine();
       this.close();
-      run("space.new", name ? { name } : {});
+      run("space.new", name ? { name, machine } : { machine });
       return;
     }
     if (editing?.kind === "rename" && name) run("space.rename", { id: editing.id, name });
@@ -112,7 +115,14 @@ export default class Overview extends View {
     cx.notify();
   }
 
+  // Where a new space starts: the picked machine, else the shown space's, else this computer.
+  newSpaceMachine() {
+    const shown = spaces().find((s) => s.active)?.machine ?? null;
+    return pickMachine(machineChoices(machines()), this.picked, shown);
+  }
+
   startEditing(editing, value, cx) {
+    if (editing.kind === "new") this.picked = null;
     this.editing = editing;
     this.nameInput.set_value(value);
     this.nameInput.focus();
@@ -132,6 +142,34 @@ export default class Overview extends View {
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => cx.stop_propagation())
       .child(Input.new(this.nameInput).flex_1().h_full().text_size(13).text_color(t.foreground));
+  }
+
+  // The New space machine picker: one chip per machine, the one the space will start on lit.
+  // A machine that can't take a space is dimmed and can't be picked. Nothing while this
+  // computer is the only machine.
+  machinePicker(t) {
+    const choices = machineChoices(machines());
+    if (!choices.length) return null;
+    const current = this.newSpaceMachine();
+    const stop = (_e, cx) => cx.stop_propagation();
+    return h_flex().id("ov-machines").flex_none().gap(6).items_center()
+      .children(choices.map((c, i) => {
+        const on = c.machine === current;
+        return div().id(`ov-machine-${i}`).h(24).px(8).flex().items_center().rounded(6).text_size(12)
+          .border(1).border_color(on ? t.accent : t.border)
+          .bg(on ? t.raised : t.background).text_color(on ? t.foreground : c.available ? t.muted : t.dim)
+          .when(!c.available, (el) => el.opacity(0.5).tooltip(`${c.label} can't be reached: see Settings → Machines`))
+          .when(c.available, (el) => el.cursor_pointer().hover((s) => s.border_color(t.accent)))
+          .on_mouse_down("left", stop)
+          .on_click((_e, cx) => {
+            cx.stop_propagation();
+            if (!c.available) return;
+            this.picked = c.machine;
+            this.nameInput.focus();
+            cx.notify();
+          })
+          .child(c.label);
+      }));
   }
 
   // The home view isn't an overlay: there is nothing to close.
@@ -275,6 +313,7 @@ export default class Overview extends View {
     const selected = lanes[this.at.lane]?.spaces[this.at.index] ?? null;
     const needs = lanes[0].spaces.length;
     const shown = lanes.map((l, i) => [l, i]).filter(([l]) => !(cfg.hideEmpty && !l.spaces.length));
+    const picker = this.editing?.kind === "new" ? this.machinePicker(t) : null;
 
     return v_flex().id("overview").track_focus(this.handle).size_full().min_h(0).p(PAD).gap(16).bg(this.home ? t.background : t.popover).text_size(13)
       .on_key_down((e, cx) => {
@@ -315,6 +354,7 @@ export default class Overview extends View {
         : h_flex().id("ov-lanes").flex_1().min_h(0).gap(20).items_start().overflow_x_scroll())
         .children(shown.map(([lane, i]) => this.lane(t, lane, i, flat, keys, cfg, now))))
       .child(h_flex().flex_none().justify_end().items_center().gap(10)
+        .when(Boolean(picker), (el) => el.child(picker))
         .child(this.editing?.kind === "new"
           ? h_flex().w(CARD_W).gap(8).items_center()
             .child(this.nameBox(t))
