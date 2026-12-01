@@ -274,8 +274,8 @@ export default class Overview extends View {
         })));
   }
 
-  // One lane: its title and count, then its cards (a column of them, or a row), at their full
-  // size: the lanes area scrolls, not each lane.
+  // One lane: its title and count, then its cards (a column of them, or a row that wraps), at
+  // their full size: the lanes area scrolls, not each lane.
   lane(t, lane, lanesIndex, flat, keys, cfg, now) {
     const color = lane.id === "idle" ? t.dim : lane.id === "waiting" ? t.accent : t[lane.id];
     const header = h_flex().flex_none().gap(8).items_center().px(4)
@@ -288,7 +288,7 @@ export default class Overview extends View {
     if (cfg.lanes === "rows") {
       return v_flex().id(`ov-lane-${lane.id}`).flex_none().gap(8)
         .child(header)
-        .child(h_flex().id(`ov-lane-cards-${lane.id}`).gap(GAP).items_start()
+        .child(h_flex().id(`ov-lane-cards-${lane.id}`).flex_wrap().gap(GAP).items_start()
           .children(cards.length ? cards : [empty]));
     }
     return v_flex().id(`ov-lane-${lane.id}`).w(CARD_W).flex_none().gap(8)
@@ -351,8 +351,8 @@ export default class Overview extends View {
         .child(div().text_size(12.5).text_color(t.muted)
           .child("A space is one story: its agents, terminals, and progress. Start one with New space, bottom right."))))
       .child((cfg.lanes === "rows"
-        ? v_flex().id("ov-lanes").flex_1().min_h(0).min_w(0).gap(20).items_start().overflow_scrollbar()
-        : h_flex().id("ov-lanes").flex_1().min_h(0).min_w(0).gap(20).items_start().overflow_scrollbar())
+        ? v_flex().id("ov-lanes").flex_1().min_h(0).min_w(0).gap(20).overflow_y_scroll()
+        : h_flex().id("ov-lanes").flex_1().min_h(0).min_w(0).gap(20).items_start().flex_wrap().content_start().overflow_y_scroll())
         .children(shown.map(([lane, i]) => this.lane(t, lane, i, flat, keys, cfg, now))))
       .child(h_flex().flex_none().justify_end().items_center().gap(10)
         .when(Boolean(picker), (el) => el.child(picker))
