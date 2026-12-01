@@ -30,13 +30,13 @@ Then:
 
 Left to right:
 
-- **Sidebar** (268 px, a 76 px rail when collapsed): the shown space's name; **Agents** (each lead agent's program, status, what it is doing, folder and branch, its helpers nested under it); **Repos** (every repo or worktree the space's agents and helpers edited, or the ones they started in until they edit one: branch, ahead/behind, changed and staged counts; the one edited last marked with a dot); **Progress** (the space's log, newest first, with a box to add a line).
+- **Sidebar** (268 px, a 76 px rail when collapsed): the shown space's name; **Agents** (each lead agent's program, status, what it is doing, folder and branch, its helpers nested under it); **Repos** (every repo or worktree the space's agents and helpers edited, or the ones they started in until they edit one: branch, ahead/behind, changed and staged counts; the PR on its branch with one status word (Merged, Closed, Changes requested, Approved, Has comments, Waiting review, Open; a draft reads Draft, or Draft · Changes requested / Draft · Has comments), a click opening it; the one edited last marked with a dot); **Progress** (the space's log, newest first, with a box to add a line).
 - **Left panel** (hidden until asked, 640 px): Files, Wingman, and Progress when Settings puts it there.
 - **Terminals**: the selected tab's panes. With no spaces at all, the Overview fills this area instead.
 - **Right panel** (hidden until asked, 560 px): Markdown, the space's Markdown files.
 - **Tab bar** across the top: a sidebar button (only while the sidebar is hidden), Overview, the space's tabs, `+`, then Files, Wingman, (Progress), Git, Walkthrough, Markdown, Postgres, and a gear.
 
-The **Overview** (⌘⇧O) is a dialog of cards, one per space, in five lanes: Needs you, Working, Waiting on others, Done, Idle. A card shows its letter key, color, name, how long it has been working, its pull request (what it waits on, else its latest review), its newest Progress line, and its agents. A pen renames the space in place, a bin closes it after a confirm on the card, and **New space** (bottom right) names and starts one. With SSH machines added (`hc machine ls`), chips beside the name box pick the machine the space starts on: the shown space's machine at first, this computer when that one can't be reached.
+The **Overview** (⌘⇧O) is a dialog of cards, one per space, in five lanes: Needs you, Working, Waiting on others, Done, Idle. A card shows its letter key, color, name, how long it has been working, its pull request (what it waits on, else its latest review), its newest Progress line, and its agents. When the lanes are wider or taller than the dialog, the lanes area scrolls both ways. A pen renames the space in place, a bin closes it after a confirm on the card, and **New space** (bottom right) names and starts one. With SSH machines added (`hc machine ls`), chips beside the name box pick the machine the space starts on: the shown space's machine at first, this computer when that one can't be reached.
 
 ## How it behaves
 
@@ -76,7 +76,7 @@ Mods in this repo: `overview` (cards, lanes, the home view, the agents section, 
 
 Upstream mods (`upstream.lock.json`): `wingman` (jbped/herdr-mods), gitview's `gitview`, `gitview-diff`, `gitview-ask`, `gitview-agents`, `gitview-keys` (ChmaraX/herdr-gitview v0.6.0 release, with its prebuilt `herdr-gitview` binary), `markdown-panel` (jlopezlira/herdr-kanso), `better-files` (munza/herdr-mods), `walkthrough` (dmazlum/herdr-walkthrough), `pg` (iankressin/herdr-postgres-notebook). Herdr's own `workspace-chrome`, `pane`, and `workspace-status` come with the app.
 
-Shared state keys: `overview-layout.settings`, `space-repos.byspace`, `space-repos.prs`, `space-log.latest`, `gitview.popup`. Files: `data/space-log/`, `data/wingman/recent.json`, `data/wingman/edited.json`, `data/overview-layout/toured`. Keys: the five bindings sit in the `layout:overview-layout` section of `keys.json`, so they act only while this layout shows.
+Shared state keys: `overview-layout.settings`, `space-repos.byspace`, `space-repos.prs`, `space-repos.prsByRepo`, `space-log.latest`, `gitview.popup`. Files: `data/space-log/`, `data/wingman/recent.json`, `data/wingman/edited.json`, `data/overview-layout/toured`. Keys: the five bindings sit in the `layout:overview-layout` section of `keys.json`, so they act only while this layout shows.
 
 ## The patches
 

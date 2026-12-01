@@ -71,3 +71,29 @@ export function eventText(number, e) {
   if (e.state === "CHANGES_REQUESTED") return `${e.who} requested changes on PR #${number}`;
   return `${e.who} reviewed PR #${number}${e.summary ? `: ${e.summary}` : ""}`;
 }
+
+// A Repos row's PR, from `gh pr view <branch> --json <REPO_PR_FIELDS>` and the logins of the
+// people (not bots) who left PR comments.
+export const REPO_PR_FIELDS = "number,url,state,isDraft,reviewDecision,reviewRequests,latestReviews,author";
+const DRAFT_KEEPS = new Set(["Changes requested", "Has comments"]);
+
+function openStatus(view, commenters) {
+  if (view.reviewDecision === "CHANGES_REQUESTED") return "Changes requested";
+  if (view.reviewDecision === "APPROVED") return "Approved";
+  const reviewed = (view.latestReviews ?? []).some((r) => r.state === "COMMENTED");
+  if (reviewed || commenters.some((login) => login !== view.author?.login)) return "Has comments";
+  return (view.reviewRequests ?? []).length ? "Waiting review" : "Open";
+}
+
+/** A Repos row's PR: {number, url, status}, status being Merged, Closed, Changes requested,
+ *  Approved, Has comments, Waiting review, or Open; a draft reads "Draft", or "Draft · " before
+ *  Changes requested or Has comments. */
+export function repoPr(view, commenters) {
+  const status = view.state === "MERGED" ? "Merged"
+    : view.state === "CLOSED" ? "Closed"
+    : openStatus(view, commenters);
+  const shown = view.isDraft && view.state === "OPEN"
+    ? (DRAFT_KEEPS.has(status) ? `Draft · ${status}` : "Draft")
+    : status;
+  return { number: view.number, url: view.url, status: shown };
+}
