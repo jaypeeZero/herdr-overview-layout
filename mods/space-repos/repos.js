@@ -1,35 +1,27 @@
 // What the space repos panel lists, from Herdr's lists and git's output. No Herdr imports,
 // so node can test it.
 
-/** The folders the space's agents started in (their terminals' `cwd`, as `hc ls` reports it),
- *  each once. */
-export function startFolders(spaceId, agents, terminals) {
-  const cwds = agents.filter((a) => a.space === spaceId)
-    .map((a) => terminals.find((t) => t.address === a.address)?.cwd).filter(Boolean);
-  return [...new Set(cwds)];
-}
-
 /** Folders to look for repos in: the repos the space's agents and helpers edited files in
  *  (data/wingman/edited.json); while none was edited, the repo it last edited in
- *  (data/wingman/recent.json); while neither, the folders the space's agents started in, each once.
- *  Not a pane's live folder: that follows wherever the agent last ran a command, ~/.claude
- *  included. */
-export function candidateFolders(spaceId, agents, terminals, edited, editedLast) {
+ *  (data/wingman/recent.json); while neither, the repos its agents worked in
+ *  (data/wingman/spaces.json, from each hook event's folder). Not the folder a terminal
+ *  opened in: an agent that moved on from there has nothing to do with it. */
+export function candidateFolders(spaceId, edited, editedLast, working) {
   const roots = edited[spaceId] ?? [];
   if (roots.length) return roots;
   if (editedLast) return [editedLast];
-  return startFolders(spaceId, agents, terminals);
+  return working[spaceId] ?? [];
 }
 
 /** The folder lists to look for repos in, in order: the first list that holds a repo is the one
- *  shown. The start folders come last, so a space whose edited repos are all gone (a removed
- *  worktree) still lists where its agents started; they are not repeated when they already
+ *  shown. The working folders come last, so a space whose edited repos are all gone (a removed
+ *  worktree) still lists where its agents worked; they are not repeated when they already
  *  are the candidates. */
-export function folderGroups(spaceId, agents, terminals, edited, editedLast) {
-  const candidates = candidateFolders(spaceId, agents, terminals, edited, editedLast);
-  const starts = startFolders(spaceId, agents, terminals);
-  const same = candidates.length === starts.length && candidates.every((f, i) => f === starts[i]);
-  return same ? [candidates] : [candidates, starts];
+export function folderGroups(spaceId, edited, editedLast, working) {
+  const candidates = candidateFolders(spaceId, edited, editedLast, working);
+  const worked = working[spaceId] ?? [];
+  const same = candidates.length === worked.length && candidates.every((f, i) => f === worked[i]);
+  return same ? [candidates] : [candidates, worked];
 }
 
 /** Whether a layout terminal block has the focus: focused() reports one as a terminal with no

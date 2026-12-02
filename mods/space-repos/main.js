@@ -1,6 +1,6 @@
 // The space repos panel: every git repo or worktree the shown space's agents or helpers edited
 // files in (git-ignored files don't count), else the repo it last edited in, else the ones its
-// agents started in; with its branch
+// agents worked in (Wingman's spaces.json); with its branch
 // and changed files, the one worked in most recently marked, and the PR on its branch with one
 // status word. Click one to open a shell on the right in that repo; click its PR to open the PR.
 //
@@ -192,9 +192,10 @@ export default class SpaceRepos extends View {
       const edited = await readTextFile(`${appHome()}/data/wingman/edited.json`).catch(() => null);
       const recent = await readTextFile(`${appHome()}/data/wingman/recent.json`).catch(() => null);
       const recentMap = recent ? JSON.parse(recent) : {};
+      const working = await readTextFile(`${appHome()}/data/wingman/spaces.json`).catch(() => null);
       const editedLast = recentMap[space] ?? null;
       let found = new Map();
-      for (const group of folderGroups(space, agents(), terminals(), edited ? JSON.parse(edited) : {}, editedLast)) {
+      for (const group of folderGroups(space, edited ? JSON.parse(edited) : {}, editedLast, working ? JSON.parse(working) : {})) {
         found = await reposOf(group);
         if (found.size) break;
       }
