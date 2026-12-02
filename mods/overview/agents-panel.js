@@ -71,7 +71,7 @@ export function renderAgentsPanel(view) {
         .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.muted).child(h.name))));
   };
 
-  return measure(v_flex().size_full().min_h(0).bg(t.chrome).text_size(13))
+  return measure(v_flex().size_full().min_h(0).bg(t.background).text_size(13))
     .child(v_flex().flex_none().px(12).pt(10).pb(6).gap(2)
       .child(div().text_size(10.5).font_semibold().text_color(t.dim).child("SPACE"))
       .child(div().truncate().text_size(14).font_semibold().text_color(t.foreground).child(space.name)))

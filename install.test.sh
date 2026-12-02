@@ -750,6 +750,14 @@ check "the colon-form run ends done" "$(printf '%s\n' "$out" | tail -n 1)" "over
 check "a colon allow rule counts as present" "$(said 'add "Bash(space-log *)"')" "no"
 rm "$HOME/.claude/settings.json"
 
+# The two space-log hooks share a path, so each is told apart by its mode.
+jq 'del(.hooks.UserPromptSubmit[] | select(.hooks[0].command | contains("remind")))' "$REPO/hooks/claude-settings.hooks.json" > "$HOME/.claude/settings.json"
+h_no_remind=$tmp/home-no-remind; mkdir -p "$h_no_remind"
+run_install "$h_no_remind" "$tmp/bin-no-remind"
+check "a missing Board reminder hook is reported" "$(said 'lack: space-log UserPromptSubmit')" "yes"
+check "the session-start hook still counts as present" "$(said 'space-log SessionStart')" "no"
+rm "$HOME/.claude/settings.json"
+
 # --uninstall names the settings entries it does not remove, and removes nothing
 # from them.
 h_settings_kept=$tmp/home-settings-kept; mkdir -p "$h_settings_kept"

@@ -43,9 +43,16 @@ const STEPS = [
     target: (at) => at.tabs && tabsPart.overview(at.tabs),
   },
   {
+    title: "Board",
+    body: "Cards the space's lead agents keep current with space-log board: a plan with each step's status, questions waiting on you, values you will need later. An agent rewrites a card whole, so it never grows into a log. × clears a card.",
+    target: (at) => at["space-board"],
+  },
+  {
     title: "This space's agents",
-    body: "Each lead agent shows what it is doing, where, and for how long, with its helpers nested under it. Click a lead to go to it. Click a helper to peek at it: that is where you answer a helper that is waiting on you.",
-    target: (at) => at["space-agents"],
+    body: "The Agents button opens them in the left panel. Each lead agent shows what it is doing, where, and for how long, with its helpers nested under it. Click a lead to go to it. Click a helper to peek at it: that is where you answer a helper that is waiting on you.",
+    panel: "agents",
+    right: false,
+    target: (at) => at.panel,
   },
   {
     title: "Repos",

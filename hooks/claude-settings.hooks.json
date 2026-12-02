@@ -33,6 +33,15 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$HOME/.config/herdr-app/mods/space-log/bin/space-log\"; [ -f \"$f\" ] || exit 0; sh \"$f\" remind",
+            "timeout": 10
+          }
+        ]
       }
     ],
     "SessionStart": [

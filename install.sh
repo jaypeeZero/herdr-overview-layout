@@ -124,12 +124,13 @@ remove_placed_link() {
 claude=$HOME/.claude/settings.json
 devin=$HOME/.config/devin/config.json
 has() { [ -f "$1" ] && jq -e --arg s "$2" '[.. | strings | select(contains($s))] | length > 0' "$1" >/dev/null 2>&1; }
-# The wingman hook commands end in "<mode> # herdr-wingman-hook"; the space-log hook
-# command is matched by its path (hooks/claude-settings.hooks.json).
+# The wingman hook commands end in "<mode> # herdr-wingman-hook"; the two space-log hook
+# commands share a path, so each is matched by its mode (hooks/claude-settings.hooks.json).
 HOOK_MARKERS='Wingman PostToolUse|post # herdr-wingman-hook
 Wingman PreToolUse|pre # herdr-wingman-hook
 Wingman UserPromptSubmit|prompt # herdr-wingman-hook
-space-log SessionStart|space-log/bin/space-log'
+space-log SessionStart|sh "$f" hook
+space-log UserPromptSubmit|sh "$f" remind'
 
 if [ -n "$UNINSTALL" ]; then
   [ -f "$MANIFEST" ] || { say "nothing installed"; exit 0; }

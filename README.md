@@ -1,6 +1,6 @@
 # herdr-overview-layout
 
-A Herdr desktop layout for working one story per space, with Claude Code and Devin agents: an Overview of every space in lanes by status, each space's agents, repos, and progress log in the sidebar, Wingman review of agents' edits, a Git popup with hunk staging, and Markdown at the side.
+A Herdr desktop layout for working one story per space, with Claude Code and Devin agents: an Overview of every space in lanes by status, each space's Board (cards its lead agents keep current: the plan, questions waiting on you), repos, and progress log in the sidebar, its agents one button away, Wingman review of agents' edits, a Git popup with hunk staging, and Markdown at the side.
 
 Tested on macOS only.
 
@@ -59,17 +59,17 @@ The install writes:
 
 | Where | What |
 |---|---|
-| `~/.local/bin/space-log` (or `--bin-dir`) | a link to the `space-log` command, which agents run to add a line to a space's Progress log |
+| `~/.local/bin/space-log` (or `--bin-dir`) | a link to the `space-log` command, which agents run to add a line to a space's Progress log and to keep its Board's cards |
 | `.cache/` inside the clone | the downloaded upstream mods |
 
 The install never edits your agents' settings. It prints what is missing, and you or your agent add it:
 
 | Where | What |
 |---|---|
-| `~/.claude/settings.json`, or `~/.config/devin/config.json` if you use only Devin | 3 Wingman hooks (before an edit, after an edit, on each prompt) and 1 `space-log` hook (on session start), from `hooks/claude-settings.hooks.json` |
+| `~/.claude/settings.json`, or `~/.config/devin/config.json` if you use only Devin | 3 Wingman hooks (before an edit, after an edit, on each prompt) and 2 `space-log` hooks (on session start, and on each prompt to remind a lead agent of its space's Board), from `hooks/claude-settings.hooks.json` |
 | the same files | an allow rule so agents can run `space-log` without asking: `Bash(space-log *)` for Claude Code, `Exec(space-log)` for Devin |
 
-Once merged, the hooks run on every Claude Code and Devin edit and session start. Outside a Herdr terminal they do nothing.
+Once merged, the hooks run on every Claude Code and Devin edit, prompt, and session start. Outside a Herdr terminal they do nothing.
 
 While the layout runs, its mods:
 

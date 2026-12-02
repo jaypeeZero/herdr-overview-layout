@@ -131,7 +131,7 @@ export default class Tabs extends View {
     const panel = find(root, "panel"), body = find(root, "panel-body");
     // Progress is a sidebar section unless the layout's settings put it in the left panel.
     const progressInPanel = shared("overview-layout.settings")?.progressIn === "panel";
-    const enabled = [...(shared("workspace.panels") ?? ["files"]).filter((id) => id !== "changes"), "wingman", ...(progressInPanel ? ["progress"] : [])];
+    const enabled = [...(shared("workspace.panels") ?? ["files"]).filter((id) => id !== "changes"), "wingman", "agents", ...(progressInPanel ? ["progress"] : [])];
     this.syncPanel(space, panel, body, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
@@ -170,6 +170,7 @@ export default class Tabs extends View {
       .child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))
       .when(enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
       .child(panelButton("wingman", "Wingman", "mods/workspace-chrome/check.svg"))
+      .child(panelButton("agents", "Agents", "mods/workspace-chrome/terminal.svg"))
       .when(progressInPanel, el => el.child(panelButton("progress", "Progress", "mods/workspace-chrome/clock.svg")))
       .child(toolButton("git", "Git", "mods/workspace-chrome/git-compare.svg", () => run("mod.open", { name: "overview-git" })))
       .child(toolButton("walkthrough", "Walkthrough", "mods/workspace-chrome/layers.svg", () => run("mod.open", { name: "walkthrough" })))

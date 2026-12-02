@@ -2,19 +2,29 @@
 // you add them in the panel. Roles:
 // - props.role "background" (a zero-size block): files inbox lines under their space, every second,
 //   and publishes each space's newest line in shared "space-log.latest" for the Overview.
-// - props.role "sidebar": the same log as a sidebar section under Agents and Repos.
+//   It also answers Board requests (space-log board …) and keeps each lead agent's reminder.
+// - props.role "sidebar": the same log as a sidebar section under the Board and Repos.
+// - props.role "board": the shown space's Board as a sidebar section (board-panel.js).
 // - otherwise: the panel, showing the shown space's log newest first, with a box to add a line.
 // Files: data/space-log/inbox/<id>.json (one line each), data/space-log/spaces/<space id>.json.
+// Board: board/requests/<id>.json (+ <id>.txt, a card's text), board/answers/<id>.txt then
+// <id>.done, board/spaces/<space id>.json, board/remind/<terminal>.ctx (a ready JSON string).
 
 import * as fs from "fs/promises";
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { agents, terminals, panes, spaces, theme, props, appHome, readTextFile, writeTextFile, shared, setShared, settings } from "herdr";
 import { spaceOf, merge, latestOf, whoOf, clock } from "./log.js";
+import { leadSpace, emptyBoard, applyRequest, reminderOf } from "./board.js";
+import { renderBoard } from "./board-panel.js";
 
 const DATA = () => `${appHome()}/data/space-log`;
 const INBOX = () => `${DATA()}/inbox`;
 const STORE = (space) => `${DATA()}/spaces/${space}.json`;
+const BOARD = () => `${DATA()}/board`;
+const BOARD_STORE = (space) => `${BOARD()}/spaces/${space}.json`;
+const NOT_LEAD = "refused: only a space's lead agent writes the Board, and this terminal is not one. "
+  + "A helper reports to the agent that started it instead.";
 const UNPLACED_MS = 60_000; // a line whose terminal no space knows is dropped after this
 const NARROW_PX = 160; // the collapsed sidebar
 
@@ -34,10 +44,20 @@ export default class Progress extends View {
   init(_props, cx) {
     if (props()?.role === "background") {
       this.background = true;
+      this.reminders = null; // terminal file name → content, as last written
       cx.timer.every(1000, (cx) => this.ingest(cx));
+      cx.timer.every(1000, (cx) => this.boardTick(cx));
       return;
     }
-    this.sidebar = props()?.role === "sidebar"; // under Agents and Repos, styled like them
+    if (props()?.role === "board") {
+      this.boardRole = true;
+      this.narrow = false;
+      this.board = null;
+      cx.timer.every(1500, (cx) => this.loadBoard(cx));
+      this.loadBoard(cx);
+      return;
+    }
+    this.sidebar = props()?.role === "sidebar"; // under the Board and Repos, styled like them
     this.narrow = false;
     this.entries = [];
     this.input = InputState.new({ placeholder: this.sidebar ? "Add a line…" : "Add a line to this space's log…" });
@@ -88,6 +108,92 @@ export default class Progress extends View {
     }
   }
 
+  // Board requests, oldest first: each is applied to its space's board and answered, then every
+  // lead agent's reminder file is brought in line with its space's cards.
+  async boardTick(cx) {
+    if (this.boardBusy) return;
+    this.boardBusy = true;
+    try {
+      const ctx = { agents: agents(), terminals: terminals(), panes: panes(), spaces: spaces() };
+      const dir = `${BOARD()}/requests`;
+      const names = (await fs.exists(dir)) ? (await fs.readdir(dir)).filter((n) => n.endsWith(".json")).sort() : [];
+      for (const name of names) {
+        const id = name.slice(0, -".json".length);
+        let req = null;
+        try { req = JSON.parse((await readTextFile(`${dir}/${name}`)) || "null"); } catch { req = null; }
+        if (req?.op === "set") req.text = (await readTextFile(`${dir}/${id}.txt`)) ?? "";
+        const answer = req ? await this.answerBoard(req, ctx) : { ok: false, text: "refused: the request could not be read." };
+        await fs.unlink(`${dir}/${name}`).catch(() => {});
+        await fs.unlink(`${dir}/${id}.txt`).catch(() => {});
+        if (req?.you) continue; // from the sidebar's ×: nobody waits for an answer
+        await fs.mkdir(`${BOARD()}/answers`, { recursive: true }).catch(() => {});
+        await writeTextFile(`${BOARD()}/answers/${id}.txt`, `${answer.ok ? "ok" : "refused"}\n${answer.text}\n`, null);
+        await writeTextFile(`${BOARD()}/answers/${id}.done`, "", null);
+      }
+      await this.writeReminders(ctx);
+      if (names.length) cx.notify();
+    } catch (e) {
+      console.log(`space-log board: ${e.message ?? e}`);
+      this.reminders = null; // a failed reminder write leaves the cache unsure: read the folder again
+    } finally {
+      this.boardBusy = false;
+    }
+  }
+
+  async answerBoard(req, ctx) {
+    const space = req.you ? req.space : req.op === "show" ? spaceOf(req, ctx) : leadSpace(req.terminal, ctx);
+    if (!space) return { ok: false, text: req.op === "show" ? "refused: this terminal is in no space." : NOT_LEAD };
+    await fs.mkdir(`${BOARD()}/spaces`, { recursive: true }).catch(() => {});
+    const { text, value } = await readJson(BOARD_STORE(space), emptyBoard());
+    const who = req.you ? "you" : whoOf(req, ctx);
+    const spaceName = ctx.spaces.find((s) => s.id === space)?.name ?? space;
+    const { board, answer } = applyRequest(value, req, { now: Date.now(), who, spaceName });
+    if (board !== value) await writeTextFile(BOARD_STORE(space), JSON.stringify(board, null, 1) + "\n", text);
+    return answer;
+  }
+
+  // One reminder file per lead agent whose space has cards; none for any other terminal.
+  async writeReminders(ctx) {
+    const dir = `${BOARD()}/remind`;
+    await fs.mkdir(dir, { recursive: true }).catch(() => {});
+    if (!this.reminders) {
+      this.reminders = new Map();
+      for (const name of (await fs.readdir(dir)).filter((n) => n.endsWith(".ctx"))) this.reminders.set(name, await readTextFile(`${dir}/${name}`));
+    }
+    const want = new Map(), now = Date.now();
+    for (const space of ctx.spaces) {
+      const leads = ctx.agents.filter((a) => a.space === space.id && leadSpace(a.address, ctx) === space.id);
+      if (!leads.length) continue;
+      const { value } = await readJson(BOARD_STORE(space.id), emptyBoard());
+      const reminder = reminderOf(value, now);
+      if (reminder) for (const a of leads) want.set(`${a.address}.ctx`, JSON.stringify(reminder));
+    }
+    for (const [name, content] of want) {
+      if (this.reminders.get(name) === content) continue;
+      await writeTextFile(`${dir}/${name}`, content, this.reminders.get(name) ?? null);
+      this.reminders.set(name, content);
+    }
+    for (const name of [...this.reminders.keys()].filter((n) => !want.has(n))) {
+      await fs.unlink(`${dir}/${name}`).catch(() => {});
+      this.reminders.delete(name);
+    }
+  }
+
+  async loadBoard(cx) {
+    const space = spaces().find((s) => s.active)?.id ?? null;
+    const text = space ? await readTextFile(BOARD_STORE(space)) : null;
+    if (space === this.space && text === this.boardText) return;
+    this.space = space; this.boardText = text; this.board = text ? JSON.parse(text) : null;
+    cx.notify();
+  }
+
+  async clearCard(key) {
+    const dir = `${BOARD()}/requests`;
+    await fs.mkdir(dir, { recursive: true }).catch(() => {});
+    const id = `${Date.now()}-you-${seq++}${Math.random().toString(36).slice(2, 6)}`;
+    await writeTextFile(`${dir}/${id}.json`, JSON.stringify({ id, op: "clear", you: true, space: this.space, key }), null);
+  }
+
   async load(cx) {
     const space = spaces().find((s) => s.active)?.id ?? null;
     const { text, value } = space ? await readJson(STORE(space), []) : { text: null, value: [] };
@@ -130,6 +236,7 @@ export default class Progress extends View {
 
   render() {
     if (this.background) return div();
+    if (this.boardRole) return renderBoard(this);
     const t = theme(), now = Date.now();
     const space = spaces().find((s) => s.id === this.space);
     const rows = [...this.entries].reverse();

@@ -11,7 +11,7 @@ Before anything runs, tell the person:
 - **What reaches the network:** the install fetches the pinned upstreams and gitview's v0.6.0 release (cached in `.cache/`); once installed, the layout runs `gh pr view` every 90 s on each space's current repo.
 - **What programs run:** `git`, `gh`, `stat`, `hc send` (only when the review-lands setting is on), `lazygit`, gitview's `herdr-gitview` binary, and your shell (a click on a repo).
 - **What is read or written outside the mods' folders:** the repos the space's agents work in, `data/` in the Herdr home (the progress log, the wingman journal, the toured flag, this layout's manifest), `keys.json`, the layout file, and the `space-log` link in the bin dir.
-- **Hooks run on every Claude Code and Devin edit and on session start inside Herdr** once they are merged (step 2 below).
+- **Hooks run on every Claude Code and Devin edit, prompt, and session start inside Herdr** once they are merged (step 2 below).
 - **Writing `keys.json` stops Herdr adding new default shortcuts** to an edited keys file; the install prints a note when it first writes to one that existed.
 
 Then:
@@ -30,11 +30,11 @@ Then:
 
 Left to right:
 
-- **Sidebar** (268 px, a 76 px rail when collapsed): the shown space's name; **Agents** (each lead agent's program, status, what it is doing, folder and branch, its helpers nested under it); **Repos** (every repo or worktree the space's agents and helpers edited, or the ones they worked in until they edit one: branch, ahead/behind, changed and staged counts; the PR on its branch with one status word (Merged, Closed, Changes requested, Approved, Has comments, Waiting review, Open; a draft reads Draft, or Draft · Changes requested / Draft · Has comments), a click opening it; the one edited last marked with a dot); **Progress** (the space's log, newest first, with a box to add a line).
-- **Left panel** (hidden until asked, 640 px): Files, Wingman, and Progress when Settings puts it there.
+- **Sidebar** (268 px, a 76 px rail when collapsed): **Board** (cards the space's lead agents keep current: a plan with each step's status, questions waiting on you, values you will need later; each card in the terminal's font, with who wrote it last and when); **Repos** (every repo or worktree the space's agents and helpers edited, or the ones they worked in until they edit one: branch, ahead/behind, changed and staged counts; the PR on its branch with one status word (Merged, Closed, Changes requested, Approved, Has comments, Waiting review, Open; a draft reads Draft, or Draft · Changes requested / Draft · Has comments), a click opening it; the one edited last marked with a dot); **Progress** (the space's log, newest first, with a box to add a line).
+- **Left panel** (hidden until asked, 640 px): Files, Wingman, Agents (the shown space's name; each lead agent's program, status, what it is doing, folder and branch, its helpers nested under it), and Progress when Settings puts it there.
 - **Terminals**: the selected tab's panes. With no spaces at all, the Overview fills this area instead.
 - **Right panel** (hidden until asked, 560 px): Markdown, the space's Markdown files.
-- **Tab bar** across the top: a sidebar button (only while the sidebar is hidden), Overview, the space's tabs, `+`, then Files, Wingman, (Progress), Git, Walkthrough, Markdown, Postgres, and a gear.
+- **Tab bar** across the top: a sidebar button (only while the sidebar is hidden), Overview, the space's tabs, `+`, then Files, Wingman, Agents, (Progress), Git, Walkthrough, Markdown, Postgres, and a gear.
 
 The **Overview** (⌘⇧O) is a dialog of cards, one per space, in five lanes: Needs you, Working, Waiting on others, Done, Idle. A card shows its letter key, color, name, how long it has been working, its pull request (what it waits on, else its latest review), its newest Progress line, and its agents. A lane's cards (rows), or the lanes themselves (columns), wrap onto a new line when they are wider than the dialog, and the lanes area scrolls up and down. A pen renames the space in place, a bin closes it after a confirm on the card, and **New space** (bottom right) names and starts one. With SSH machines added (`hc machine ls`), chips beside the name box pick the machine the space starts on: the shown space's machine at first, this computer when that one can't be reached.
 
@@ -42,8 +42,9 @@ The **Overview** (⌘⇧O) is a dialog of cards, one per space, in five lanes: N
 
 - Agent status: working shows a spinner and how long; blocked ("needs you") outlines the agent's row and puts the space in the Needs you lane; done and idle are dots.
 - Overview: click a card or press its letter to go to that space; click an agent row to go to that agent; arrows move along and across lanes; Enter opens; Esc closes. Lanes are columns or rows (Settings).
-- Sidebar: click a lead agent to go to it; click a helper to peek at it, which is where a helper waiting on you is answered. Click a repo to open a shell on the right in that repo.
+- Agents panel: click a lead agent to go to it; click a helper to peek at it, which is where a helper waiting on you is answered. Sidebar: click a repo to open a shell on the right in that repo.
 - Progress: agents write lines with `space-log "<line>"`; a session-start hook tells Claude Code and Devin that the command exists and when to use it. Your own lines are typed into the box; × removes a line. The newest line shows on the Overview card.
+- Board: a lead agent rewrites a card whole with `space-log board set <key>` (the text on stdin, at most 25 lines), removes one with `space-log board clear <key>`, and reads them with `space-log board show`. The command waits up to 5 s for the background's answer and exits 1 with the reason on a refusal: a helper (an agent another agent of the space started), a card that changed or was cleared since this agent last read or wrote it, a card over 25 lines, or an empty one. The session-start hook tells agents about the Board; a prompt hook reminds each lead agent of its space's cards, with their ages, while there are any. × clears a card.
 - Wingman: every file an agent edits, one at a time, with its diff, from Claude Code and Devin. It records in the background while its panel is closed. A rejection's note reaches the agent on its next prompt.
 - Git popup (⌘⇧G or Git): gitview's file list and diff in a 0.9 × 0.9 dialog, on the repo the space's agents edited last (an agent started in a parent folder that works in a worktree gets the worktree). S stages or unstages the hunk under the cursor. Esc closes it.
 - ⌘G: lazygit beside the focused pane, in that same repo.
@@ -58,13 +59,13 @@ Layout tree (`layouts/overview-layout.json`):
 
 ```
 root (row)
-├─ sidebar (column, 268 px)        brand: workspace-chrome · space-agents: overview {role: agents}
+├─ sidebar (column, 268 px)        brand: workspace-chrome · space-board: space-log {role: board}
 │                                  space-repos: space-repos · space-progress: space-log {role: sidebar}
 │                                  sidebar-footer: workspace-chrome {footer}
 └─ work (column)
    ├─ tabs: overview-tabs (42 px)
    ├─ work-body (row, padding 8, gap 8)
-   │  ├─ panel (640 px, hidden) → panel-body stack: files (better-files), wingman, progress (space-log)
+   │  ├─ panel (640 px, hidden) → panel-body stack: files (better-files), wingman, agents (overview {role: agents}), progress (space-log)
    │  ├─ views (stack): main (the active tab's panes), home (overview {role: home})
    │  └─ panel-right (560 px, hidden) → markdown (markdown-panel {panel: panel-right})
    ├─ status: workspace-status (28 px)
@@ -72,7 +73,7 @@ root (row)
       space-log {role: background}, dock-badge, wingman {background: true}
 ```
 
-Mods in this repo: `overview` (cards, lanes, the home view, the agents section, the background that shows `home` while there are no spaces, applies the settings to the layout, and opens the tour), `overview-settings`, `overview-tour` (its own small layout solver, `geometry.js`, since Herdr gives mods no node geometry), `overview-git` and `overview-lazygit` (2×2 frameless launchers), `space-log` (with `bin/space-log`), `space-repos`, `overview-tabs` (Herdr's `tabs` mod, changed), and `dock-badge` (blocked-agent count on the Dock icon).
+Mods in this repo: `overview` (cards, lanes, the home view, the agents panel, the background that shows `home` while there are no spaces, applies the settings to the layout, and opens the tour), `overview-settings`, `overview-tour` (its own small layout solver, `geometry.js`, since Herdr gives mods no node geometry), `overview-git` and `overview-lazygit` (2×2 frameless launchers), `space-log` (the Progress log and the Board, with `bin/space-log`), `space-repos`, `overview-tabs` (Herdr's `tabs` mod, changed), and `dock-badge` (blocked-agent count on the Dock icon).
 
 Upstream mods (`upstream.lock.json`): `wingman` (jbped/herdr-mods), gitview's `gitview`, `gitview-diff`, `gitview-ask`, `gitview-agents`, `gitview-keys` (ChmaraX/herdr-gitview v0.6.0 release, with its prebuilt `herdr-gitview` binary), `markdown-panel` (jlopezlira/herdr-kanso), `better-files` (munza/herdr-mods), `walkthrough` (dmazlum/herdr-walkthrough), `pg` (iankressin/herdr-postgres-notebook). Herdr's own `workspace-chrome`, `pane`, and `workspace-status` come with the app.
 
@@ -104,12 +105,12 @@ Each patch is small and does one job. If a pinned upstream moves and a patch no 
 ## Watch out
 
 - Write a new mod's `mod.json` before its `main.js`: Herdr docks a mod it first sees without one into the shown layout.
-- A mod can't import from another mod's folder, so shared logic is a role of one mod (`overview`'s agents section) or shared state (`space-repos.byspace`).
+- A mod can't import from another mod's folder, so shared logic is a role of one mod (`overview`'s agents panel) or shared state (`space-repos.byspace`).
 - Herdr keeps clicks (sizes, hidden, the active stack child) in `layouts/.state/`, and they beat the layout file. A setting that must survive an update lives in shared state.
 - ⌘B hides the whole sidebar, its toggle included; the tab bar's sidebar button brings it back.
 - gitview's own installer deletes a mod named `gitview-popup` (older gitview shipped one), hence `overview-git`. Don't run gitview's installer over this layout: it also rewires the layout's Changes slot and keys.
 - `herdr-app check` loads a mod under a time budget; wingman's `prism.js` can run out of it on a busy machine and pass the next time, so `install.sh` tries each check up to five times.
-- The hook report matches the three wingman hooks by `# herdr-wingman-hook` and the space-log SessionStart hook by its path. A person's own wingman install carries the same marker, so after `--replace wingman` the report can read their PostToolUse entry as present although its matcher lacks Devin's tool names (`edit`, `write`, `notebook_edit`).
+- The hook report matches the three wingman hooks by `# herdr-wingman-hook` and the two space-log hooks by their mode (`sh "$f" hook`, `sh "$f" remind`), since they share a path. A person's own wingman install carries the same marker, so after `--replace wingman` the report can read their PostToolUse entry as present although its matcher lacks Devin's tool names (`edit`, `write`, `notebook_edit`).
 - Herdr gives mods no node geometry; the tour reproduces the layout's px and weight arithmetic, and its tab-bar highlights are estimates from `overview-tabs`' button sizes.
 
 ## Done when
@@ -117,5 +118,5 @@ Each patch is small and does one job. If a pinned upstream moves and a patch no 
 - `sh install.test.sh` prints `all passed`.
 - `./install.sh` prints a `checking <mod> (n of total)` line per mod, then `done`, and `find ~/.config/herdr-app/mods -type l` prints nothing.
 - A second `./install.sh` prints no `backed up`, `linked`, `replaced`, or `keys: bound` line and changes no file in the home.
-- `herdr-app do layout.switch --name overview-layout` draws the tab bar with its Overview button; ⌘⇧O opens the Overview and a card shows for the space; `space-log "hello"` adds a Progress line and the card shows it.
+- `herdr-app do layout.switch --name overview-layout` draws the tab bar with its Overview button; ⌘⇧O opens the Overview and a card shows for the space; `space-log "hello"` adds a Progress line and the card shows it; from a lead agent's terminal, `printf 'hello\n' | space-log board set hello` prints `Saved card hello` and the card shows at the top of the sidebar.
 - `./install.sh --uninstall --yes` returns the home to what it held before: the person's mods, keys and layouts back, their `data/` folders kept, the backup folder's path printed, and the app shows `main` again.

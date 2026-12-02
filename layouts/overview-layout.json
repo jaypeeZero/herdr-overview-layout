@@ -22,12 +22,12 @@
           "window_drag": true
         },
         {
-          "id": "space-agents",
+          "id": "space-board",
           "type": "block",
           "content": {
-            "mod": "overview",
+            "mod": "space-log",
             "props": {
-              "role": "agents"
+              "role": "board"
             }
           },
           "size": {
@@ -121,6 +121,16 @@
                       "type": "block",
                       "content": {
                         "mod": "wingman"
+                      }
+                    },
+                    {
+                      "id": "agents",
+                      "type": "block",
+                      "content": {
+                        "mod": "overview",
+                        "props": {
+                          "role": "agents"
+                        }
                       }
                     },
                     {

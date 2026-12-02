@@ -3,19 +3,67 @@
 #   space-log "Planned the API change"   add a line (shown in the space's Progress panel
 #                                        and on its Overview card)
 #   space-log hook                       SessionStart hook: tells an agent inside Herdr about it
+#   space-log board set <key> < card     replace a card on the space's Board (text on stdin)
+#   space-log board clear <key>          remove a card
+#   space-log board show                 print the Board
+#   space-log remind                     UserPromptSubmit hook: passes on the lead's Board reminder
 # The space-log mod files each line under its space; this only drops it in the inbox.
+# Board requests wait for the mod's answer: only it knows whether this terminal is a
+# lead agent and whether the card changed since this terminal last read it.
 set -eu
 dir="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/data/space-log"
 
 if [ "${1:-}" = hook ]; then
   cat >/dev/null
   [ -n "${HC_TERMINAL_ID:-}" ] || exit 0
-  ctx='You are running inside Herdr. The user follows this space'"'"'s progress in a log. Add a line with: space-log \"<what happened>\" when you reach a milestone (planned, implemented, reviewed, PR opened, blocked, handed off) or when the user asks you to log something. One short, specific line each time.'
+  ctx='You are running inside Herdr. The user follows this space'"'"'s progress in a log. Add a line with: space-log \"<what happened>\" when you reach a milestone (planned, implemented, reviewed, PR opened, blocked, handed off) or when the user asks you to log something. One short, specific line each time. The space also has a Board at the top of the sidebar, shared by its lead agents: cards that keep in view what the user would otherwise lose as the chat grows. Keep on it only a plan with each step'"'"'s status, questions or decisions waiting on the user, and values the user will need later (ids, URLs, commands); never your reasoning or finished detail. Write a card whole, at most 25 lines, with its text on stdin: space-log board set <key> (key: a-z 0-9 -). Rewrite a card as soon as it stops matching the work, and collapse finished steps. space-log board show prints the cards: run it before rewriting a card another agent wrote. space-log board clear <key> removes a card. Helpers and sub-agents never write the Board.'
   printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$ctx"
   exit 0
 fi
 
+if [ "${1:-}" = remind ]; then
+  cat >/dev/null
+  [ -n "${HC_TERMINAL_ID:-}" ] || exit 0
+  ctx="$dir/board/remind/$HC_TERMINAL_ID.ctx"
+  [ -f "$ctx" ] || exit 0
+  printf '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":%s}}\n' "$(cat "$ctx")"
+  exit 0
+fi
+
 [ -n "${HC_TERMINAL_ID:-}" ] || { echo "space-log: run this inside a Herdr terminal" >&2; exit 1; }
+
+if [ "${1:-}" = board ]; then
+  usage='usage: space-log board set <key> < card | space-log board clear <key> | space-log board show'
+  op="${2:-}" key="${3:-}"
+  case "$op" in
+    show) key="" ;;
+    set|clear)
+      case "$key" in ""|*[!a-z0-9-]*) echo "space-log board: a card key is 1-32 of a-z 0-9 -. $usage" >&2; exit 2 ;; esac
+      [ "${#key}" -le 32 ] || { echo "space-log board: a card key is at most 32 characters" >&2; exit 2; } ;;
+    *) echo "$usage" >&2; exit 2 ;;
+  esac
+  [ "$op" != set ] || [ ! -t 0 ] || { echo "space-log board set: pipe the card text in on stdin" >&2; exit 2; }
+  requests="$dir/board/requests" answers="$dir/board/answers"
+  now="$(date +%s)"
+  id="$now-$HC_TERMINAL_ID-$$"
+  mkdir -p "$requests" "$answers"
+  # The text goes first, so the request the mod sees always has its text beside it.
+  [ "$op" != set ] || cat >"$requests/$id.txt"
+  printf '{"id":"%s","terminal":"%s","op":"%s","key":"%s","at":%s000}\n' "$id" "$HC_TERMINAL_ID" "$op" "$key" "$now" >"$requests/$id.tmp"
+  mv "$requests/$id.tmp" "$requests/$id.json"
+  tries="${SPACE_LOG_WAIT_TENTHS:-50}" i=0
+  while [ ! -f "$answers/$id.done" ] && [ "$i" -lt "$tries" ]; do sleep 0.1; i=$((i + 1)); done
+  if [ ! -f "$answers/$id.done" ]; then
+    rm -f "$requests/$id.json" "$requests/$id.txt"
+    echo "space-log board: Herdr did not answer in $((tries / 10)) s. Run space-log board show to see whether the change was made." >&2
+    exit 1
+  fi
+  status="$(head -n 1 "$answers/$id.txt")"
+  if [ "$status" = ok ]; then tail -n +2 "$answers/$id.txt"; else tail -n +2 "$answers/$id.txt" >&2; fi
+  rm -f "$answers/$id.txt" "$answers/$id.done"
+  [ "$status" = ok ] || exit 1
+  exit 0
+fi
 [ $# -gt 0 ] || { echo 'usage: space-log "<what happened>"' >&2; exit 2; }
 
 # One line of JSON text: newlines and tabs become spaces, backslashes and quotes are escaped.
