@@ -1,6 +1,7 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
+import { follow, markdown } from "./panel-memory.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -9,6 +10,14 @@ function find(node, id) {
     if (found) return found;
   }
   return null;
+}
+
+// A panel memory with what localStorage[key] saved: { [spaceId]: state }.
+function fresh(key) {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(key) ?? "{}"); } catch { saved = {}; }
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) saved = {};
+  return { space: undefined, pending: null, saved };
 }
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
@@ -31,8 +40,9 @@ export default class Tabs extends View {
   init() {
     this.pressed = null;
     this.scroll = ScrollHandle.new();
-    try { this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}"); } catch { this.panels = {}; }
-    if (!this.panels || typeof this.panels !== "object" || Array.isArray(this.panels)) this.panels = {};
+    // Each side panel is remembered per space: the left one (which tool, or closed) and the
+    // right one (Markdown: open or closed, and its width).
+    this.memory = { panels: fresh("panels"), markdown: fresh("markdown") };
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
   }
 
@@ -59,32 +69,31 @@ export default class Tabs extends View {
     run(e.delta.y > 0 ? "tab.prev" : "tab.next");
   }
 
-  // The side panel is remembered per space: switching shows that space's choice
-  // (closed if it never had one), and opening or closing it records it.
-  syncPanel(space, panel, body, enabled) {
-    if (!space || !panel) return;
-    const now = panel.hidden ? null : body?.active ?? null;
-    if (space.id !== this.space) {
-      const first = this.space === undefined;
-      this.space = space.id; this.pending = null;
-      if (!(first && !(space.id in this.panels))) {
-        const stored = this.panels[space.id] ?? null, want = enabled.includes(stored) ? stored : null;
-        if (want !== now) {
-          this.pending = { want, until: Date.now() + 1000 };
-          if (want) { run("layout.select", { stack: "panel-body", child: want }); run("layout.show", { id: "panel" }); }
-          else run("layout.hide", { id: "panel" });
-          return;
-        }
+  // Switching spaces shows that space's panel (closed if it never had one); opening, closing,
+  // or resizing it saves it for the space shown. Returns the state to restore, if any.
+  remember(key, space, now, options) {
+    const r = follow(this.memory[key], { space, now, at: Date.now(), ...options });
+    this.memory[key] = r.memo;
+    if (r.changed) localStorage.setItem(key, JSON.stringify(r.memo.saved));
+    return r.apply;
+  }
+
+  syncPanels(space, root, enabled) {
+    if (!space) return;
+    const panel = find(root, "panel"), body = find(root, "panel-body");
+    if (panel) {
+      const want = this.remember("panels", space.id, panel.hidden ? null : body?.active ?? null, { restore: (s) => (enabled.includes(s) ? s : null) });
+      if (want) { run("layout.select", { stack: "panel-body", child: want }); run("layout.show", { id: "panel" }); }
+      else if (want === null) run("layout.hide", { id: "panel" });
+    }
+    const right = find(root, "panel-right");
+    if (right) {
+      const want = this.remember("markdown", space.id, { open: !right.hidden, px: right.size?.px ?? null }, markdown);
+      if (want) {
+        if (want.px && want.px !== right.size?.px) run("layout.resize", { id: "panel-right", px: want.px });
+        run(want.open ? "layout.show" : "layout.hide", { id: "panel-right" });
       }
     }
-    // Until the restore lands (or something else won), the old state isn't a choice.
-    if (this.pending) {
-      if (this.pending.want !== now && Date.now() < this.pending.until) return;
-      this.pending = null;
-    }
-    if (this.panels[space.id] === now) return;
-    this.panels[space.id] = now;
-    localStorage.setItem("panels", JSON.stringify(this.panels));
   }
 
   render() {
@@ -132,7 +141,7 @@ export default class Tabs extends View {
     // Progress is a sidebar section unless the layout's settings put it in the left panel.
     const progressInPanel = shared("overview-layout.settings")?.progressIn === "panel";
     const enabled = [...(shared("workspace.panels") ?? ["files"]).filter((id) => id !== "changes"), "wingman", "agents", ...(progressInPanel ? ["progress"] : [])];
-    this.syncPanel(space, panel, body, enabled);
+    this.syncPanels(space, root, enabled);
     const panelButton = (id, label, icon) => {
       const on = panel && !panel.hidden && body?.active === id;
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(5).flex_none().items_center().rounded(6)

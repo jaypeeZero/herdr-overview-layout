@@ -1,8 +1,8 @@
 diff --git a/markdown-panel/main.js b/markdown-panel/main.js
-index 99fcdb5..deb82a3 100644
+index 99fcdb5..c261b6c 100644
 --- a/markdown-panel/main.js
 +++ b/markdown-panel/main.js
-@@ -12,7 +12,7 @@ import { markdownApi } from "./platform-markdown.js";
+@@ -12,10 +12,11 @@ import { markdownApi } from "./platform-markdown.js";
  // doc.js and blocks.js are synced copies of kanso-panel's; edit those.
  import { View, div, svg } from "gpui-kit";
  import { v_flex, h_flex } from "gpui-base";
@@ -11,29 +11,80 @@ index 99fcdb5..deb82a3 100644
  import { MarkdownDoc, tildePath } from "./doc.js";
  import { afterMount } from "./pure.js";
  import { pollStart, pollNext, takeStamp, ArmPoll, asOf } from "./remote-file.js";
-@@ -65,6 +65,21 @@ export default class MarkdownPanel extends View {
++import { withDoc, docsFrom } from "./space-docs.js";
+ 
+ const ICONS = "mods/markdown-panel/icons";
+ const isMarkdown = (path) => /\.(md|markdown|mdx)$/i.test(path);
+@@ -23,6 +24,8 @@ const folderOf = (path) => paths.dirname(path);
+ const nameOf = (path) => paths.basename(path);
+ const OPEN_DIR = "data/kanso-open", REVIEW_DIR = "data/markdown-review", WAITING_DIR = "data/markdown-review-waiting", DONE_DIR = "data/markdown-review-done";
+ const RECENT_MAX = 15;
++const DOCS_KEY = "docs"; // localStorage: each space's open file
++const activeSpace = () => spaces().find((s) => s.active)?.id ?? null;
+ 
+ // Reads and removes the paths waiting in the inbox, oldest first.
+ export async function takeAllOpens(dir) {
+@@ -65,6 +68,17 @@ export default class MarkdownPanel extends View {
      this.notice = null;
      const { on, folder } = placeOf(focused(), spaces(), home());
      this.on = on; this.folder = folder;
 +    // As a layout panel (props.panel: that node's id) rather than an overlay: closing hides the
-+    // panel, and the file list follows the space that is shown.
++    // panel, and the file list and the open file belong to the space that is shown.
 +    this.panel = props()?.panel ?? null;
 +    if (this.panel) {
-+      this.spaceId = spaces().find((s) => s.active)?.id ?? null;
-+      cx.timer.every(1500, (cx) => {
-+        const now = spaces().find((s) => s.active)?.id ?? null;
-+        if (now === this.spaceId) return;
-+        this.spaceId = now;
-+        const place = placeOf(focused(), spaces(), home());
-+        this.on = place.on; this.folder = place.folder; this.files = null;
-+        this.list(cx); this.findRecent(focused()?.terminal ?? null, cx);
-+        cx.notify();
-+      });
++      this.docs = docsFrom(localStorage.getItem(DOCS_KEY));
++      this.spaceId = activeSpace();
++      const start = this.docs[this.spaceId];
++      if (start) afterMount(cx, (cx) => { if (!this.doc && this.spaceId === activeSpace()) this.open(start.path, cx, start.on); });
++      // render starts following a switch; the timer retries one held up by a file that can't be saved yet.
++      cx.timer.every(1500, (cx) => this.followSpace(cx));
 +    }
      this.handle = cx.focus_handle();
      // A binding, not on_key_down: a focused Textarea takes Escape first.
      cx.bind_keys(["MarkdownPanel", "MarkdownPanel > Input"].map((context) => ({ keystroke: "escape", action: "markdown_panel_escape", context })));
-@@ -180,8 +195,8 @@ export default class MarkdownPanel extends View {
+@@ -74,6 +88,41 @@ export default class MarkdownPanel extends View {
+     afterMount(cx, (cx) => { this.list(cx); this.findRecent(focused()?.terminal ?? null, cx); });
+   }
+ 
++  // Saves the shown file as the shown space's.
++  keepDoc() {
++    const docs = withDoc(this.docs, this.spaceId, this.doc && { path: this.doc.path, on: this.doc.on });
++    if (docs === this.docs) return;
++    this.docs = docs;
++    localStorage.setItem(DOCS_KEY, JSON.stringify(docs));
++  }
++
++  // Another space is shown: saves what you typed in this space's file, puts it away, and shows
++  // that space's folder and the file it had open. A file that can't be saved yet (a conflict to
++  // settle) stays until it can.
++  followSpace(cx) {
++    const now = activeSpace();
++    if (now === this.spaceId || this.switching) return;
++    this.switching = true;
++    const doc = this.doc;
++    cx.spawn(async (cx) => {
++      try {
++        if (doc && !(await doc.flush())) { cx.notify(); return; }
++        if (this.doc !== doc) return; // another file opened meanwhile: the next try sees it
++        this.keepDoc();
++        doc?.release(); this.doc = null;
++        const want = this.docs[now];
++        this.spaceId = now;
++        const place = placeOf(focused(), spaces(), home());
++        this.on = place.on; this.folder = place.folder; this.files = null; this.notice = null;
++        this.list(cx); this.findRecent(focused()?.terminal ?? null, cx);
++        if (want) this.open(want.path, cx, want.on);
++        cx.notify();
++      } finally {
++        this.switching = false;
++      }
++    });
++  }
++
+   findRecent(terminal, cx) {
+     if (this.on) return;
+     cx.spawn(async (cx) => {
+@@ -180,8 +229,8 @@ export default class MarkdownPanel extends View {
    }
  
    close(cx) {
@@ -44,3 +95,87 @@ index 99fcdb5..deb82a3 100644
      if (!doc) { done(); return; }
      cx.spawn(async (cx) => {
        if (!(await doc.flush())) { cx.notify(); return; }
+@@ -217,7 +266,12 @@ export default class MarkdownPanel extends View {
+     });
+   }
+ 
+-  render() {
++  render(cx) {
++    // A switch is followed after this render: notify() is refused during one.
++    if (this.panel) {
++      this.keepDoc();
++      if (activeSpace() !== this.spaceId) cx.spawn(async (cx) => { await cx.sleep(0); this.followSpace(cx); });
++    }
+     const t = theme();
+     const doc = this.doc;
+     const button = (id, icon, tip, action) => div().id(id).p(4).rounded(6).cursor_pointer().text_color(t.muted).tooltip(tip)
+diff --git b/markdown-panel/space-docs.js b/markdown-panel/space-docs.js
+new file mode 100644
+index 0000000..7a83df0
+--- /dev/null
++++ b/markdown-panel/space-docs.js
+@@ -0,0 +1,25 @@
++// The file each space has open in the panel, so switching spaces shows that space's file.
++// docs: { [spaceId]: { path, on } }, on: the machine the file is on (null: this one).
++
++/** docs with `doc` ({ path, on } or null: none open) as `space`'s file; the same object when nothing changed. */
++export function withDoc(docs, space, doc) {
++  if (space == null) return docs;
++  const had = docs[space];
++  if (!doc) {
++    if (!had) return docs;
++    const { [space]: _gone, ...rest } = docs;
++    return rest;
++  }
++  if (had?.path === doc.path && (had.on ?? null) === (doc.on ?? null)) return docs;
++  return { ...docs, [space]: { path: doc.path, on: doc.on ?? null } };
++}
++
++/** The docs saved as JSON text; entries that aren't a file are dropped. */
++export function docsFrom(text) {
++  let saved;
++  try { saved = JSON.parse(text ?? "{}"); } catch { return {}; }
++  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return {};
++  return Object.fromEntries(Object.entries(saved)
++    .filter(([, d]) => typeof d?.path === "string" && d.path)
++    .map(([space, d]) => [space, { path: d.path, on: typeof d.on === "string" ? d.on : null }]));
++}
+diff --git b/markdown-panel/space-docs.test.js b/markdown-panel/space-docs.test.js
+new file mode 100644
+index 0000000..d1722e2
+--- /dev/null
++++ b/markdown-panel/space-docs.test.js
+@@ -0,0 +1,33 @@
++import { test } from "node:test";
++import assert from "node:assert/strict";
++import { withDoc, docsFrom } from "./space-docs.js";
++
++test("a space's open file is kept beside the other spaces' files", () => {
++  const docs = withDoc({ a: { path: "/a.md", on: null } }, "b", { path: "/b.md", on: "vps" });
++  assert.deepEqual(docs, { a: { path: "/a.md", on: null }, b: { path: "/b.md", on: "vps" } });
++});
++
++test("a space with no file open keeps no entry", () => {
++  assert.deepEqual(withDoc({ a: { path: "/a.md", on: null }, b: { path: "/b.md", on: null } }, "a", null), { b: { path: "/b.md", on: null } });
++});
++
++test("the same file for the same space changes nothing", () => {
++  const docs = { a: { path: "/a.md", on: null } };
++  assert.equal(withDoc(docs, "a", { path: "/a.md", on: null }), docs);
++});
++
++test("no space shown changes nothing", () => {
++  const docs = { a: { path: "/a.md", on: null } };
++  assert.equal(withDoc(docs, null, { path: "/b.md", on: null }), docs);
++});
++
++test("saved files are read back, dropping entries that are not a file", () => {
++  const text = JSON.stringify({ a: { path: "/a.md", on: null }, b: { path: 3 }, c: "x", d: { path: "/d.md" } });
++  assert.deepEqual(docsFrom(text), { a: { path: "/a.md", on: null }, d: { path: "/d.md", on: null } });
++});
++
++test("nothing saved, or text that is not a map, reads as no files", () => {
++  assert.deepEqual(docsFrom(null), {});
++  assert.deepEqual(docsFrom("not json"), {});
++  assert.deepEqual(docsFrom("[1]"), {});
++});

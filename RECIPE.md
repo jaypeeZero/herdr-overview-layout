@@ -35,6 +35,7 @@ Left to right:
 - **Left panel** (hidden until asked, 640 px): Files, Wingman, Agents (the shown space's name; each lead agent's program, status, what it is doing, folder and branch, its helpers nested under it), and Progress when Settings puts it there.
 - **Terminals**: the selected tab's panes. With no spaces at all, the Overview fills this area instead.
 - **Right panel** (hidden until asked, 560 px): Markdown, the space's Markdown files.
+- Both side panels are remembered per space: switching spaces shows that space's left panel tool, and its Markdown panel open or closed, at its width, with the file it had open (closed in a space that never opened them).
 - **Tab bar** across the top: a sidebar button (only while the sidebar is hidden), Overview, the space's tabs, `+`, then Files, Wingman, Agents, (Progress), Git, Walkthrough, Markdown, Postgres, and a gear.
 
 The **Overview** (⌘⇧O) is a dialog of cards, one per space, in five lanes: Needs you, Working, Waiting on others, Done, Idle. A card shows its letter key, color, name, how long it has been working, its pull request (what it waits on, else its latest review), its newest Progress line, and its agents. A lane's cards (rows), or the lanes themselves (columns), wrap onto a new line when they are wider than the dialog, and the lanes area scrolls up and down. A pen renames the space in place, a bin closes it after a confirm on the card, and **New space** (bottom right) names and starts one. With SSH machines added (`hc machine ls`), chips beside the name box pick the machine the space starts on: the shown space's machine at first, this computer when that one can't be reached.
@@ -50,7 +51,7 @@ The **Overview** (⌘⇧O) is a dialog of cards, one per space, in five lanes: N
 - Git popup (⌘⇧G or Git): gitview's file list and diff in a 0.9 × 0.9 dialog, on the repo the space's agents edited last (an agent started in a parent folder that works in a worktree gets the worktree). S stages or unstages the hunk under the cursor. Esc closes it.
 - ⌘G: lazygit beside the focused pane, in that same repo.
 - Pull requests: every 90 s, `gh pr view <branch>` on each space's current repo. A space that is done or idle while its PR waits on a requested review or on running checks moves to Waiting on others. When a review lands or checks finish: a toast (click: go to that space), a Progress line from "GitHub", and, if Settings turns it on, a message to the space's lead agent once it is idle (`hc send --if idle`). A review that landed while Herdr was closed is announced once on the next start. Clicking the card's PR line opens the PR.
-- Markdown (⌘⇧M): the right panel; its list follows the shown space.
+- Markdown (⌘⇧M): the right panel; its list and its open file follow the shown space.
 - Settings (the gear): lanes as columns or rows; hide empty lanes; the progress line on cards; Progress in the sidebar or behind a panel button; telling the agent when a review lands (off by default); the Repos section; Wingman recording in the background; the tour. Settings live in shared state, not the layout file, so an update can't reset them.
 - Tour: opens once on the first start (until `data/overview-layout/toured` exists), and again from Settings. It dims everything but one area per step and opens the panels it talks about.
 
@@ -74,7 +75,7 @@ root (row)
       space-log {role: background}, dock-badge, wingman {background: true}
 ```
 
-Mods in this repo: `overview` (with `bin/agent-dispatch` and `agent-dispatch.md`, the optional hooks that start agents' custom helpers with `hc run`; cards, lanes, the home view, the agents panel, the background that shows `home` while there are no spaces, applies the settings to the layout, and opens the tour), `overview-settings`, `overview-tour` (its own small layout solver, `geometry.js`, since Herdr gives mods no node geometry), `overview-git` and `overview-lazygit` (2×2 frameless launchers), `space-log` (the Progress log and the Board, with `bin/space-log`), `space-repos`, `overview-tabs` (Herdr's `tabs` mod, changed), and `dock-badge` (blocked-agent count on the Dock icon).
+Mods in this repo: `overview` (with `bin/agent-dispatch` and `agent-dispatch.md`, the optional hooks that start agents' custom helpers with `hc run`; cards, lanes, the home view, the agents panel, the background that shows `home` while there are no spaces, applies the settings to the layout, and opens the tour), `overview-settings`, `overview-tour` (its own small layout solver, `geometry.js`, since Herdr gives mods no node geometry), `overview-git` and `overview-lazygit` (2×2 frameless launchers), `space-log` (the Progress log and the Board, with `bin/space-log`), `space-repos`, `overview-tabs` (Herdr's `tabs` mod, changed; `panel-memory.js` remembers both side panels per space), and `dock-badge` (blocked-agent count on the Dock icon).
 
 Upstream mods (`upstream.lock.json`): `wingman` (jbped/herdr-mods), gitview's `gitview`, `gitview-diff`, `gitview-ask`, `gitview-agents`, `gitview-keys` (ChmaraX/herdr-gitview v0.6.0 release, with its prebuilt `herdr-gitview` binary), `markdown-panel` (jlopezlira/herdr-kanso), `better-files` (munza/herdr-mods), `walkthrough` (dmazlum/herdr-walkthrough), `pg` (iankressin/herdr-postgres-notebook). Herdr's own `workspace-chrome`, `pane`, and `workspace-status` come with the app.
 
@@ -101,7 +102,7 @@ Each patch is small and does one job. If a pinned upstream moves and a patch no 
 - The popup: `placement.js` places a diff that is a dialog block, not a pane of the tab; Esc with nothing selected closes the dialog.
 
 **`patches/markdown-panel.patch`** (Markdown)
-- `main.js`: as a layout panel (`props.panel`, the node's id) instead of an overlay, closing hides that panel, and the file list follows the shown space.
+- `main.js`: as a layout panel (`props.panel`, the node's id) instead of an overlay, closing hides that panel, and the file list follows the shown space. Each space keeps its own open file (`space-docs.js`, saved in localStorage): switching spaces saves what you typed, puts the file away, and opens the one the new space had. Test: `space-docs.test.js`.
 
 ## Watch out
 
