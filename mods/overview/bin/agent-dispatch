@@ -1,0 +1,52 @@
+#!/bin/sh
+# agent-dispatch: hooks that run an agent's custom helpers as hc run terminals inside Herdr,
+# so each helper shows under its agent in the Agents panel and on the Overview card.
+#   agent-dispatch session   SessionStart hook: points the agent at agent-dispatch.md
+#   agent-dispatch guard     PreToolUse hook on Agent / run_subagent: refuses an in-session
+#                            dispatch of a custom agent
+# Outside a Herdr terminal both say nothing. Built-in agents (Explore and the like) are
+# never refused: they have no file in the agent folders.
+set -eu
+doc="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/overview/agent-dispatch.md"
+
+custom_agents() {
+  for f in "$HOME"/.claude/agents/*.md "$HOME"/.config/devin/agents/*.md; do
+    [ -f "$f" ] && basename "$f" .md
+  done
+  for f in "$HOME"/.config/devin/agents/*/AGENT.md; do
+    [ -f "$f" ] && basename "$(dirname "$f")"
+  done
+  return 0
+}
+
+session() {
+  jq -cn --arg c "You are running inside Herdr. Before you start a custom agent (one defined in ~/.claude/agents/ or ~/.config/devin/agents/), read $doc and dispatch it as that file says." \
+    '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $c}}'
+}
+
+# Devin's run_subagent field for the profile isn't documented, so a dispatch is any
+# top-level tool_input string that is exactly a custom agent's name.
+guard() {
+  asked="$(jq -r '.tool_input // {} | to_entries[] | select(.value | type == "string") | .value')"
+  custom_agents | while IFS= read -r agent; do
+    if printf '%s\n' "$asked" | grep -qxF -- "$agent"; then
+      reason="Inside Herdr, start the '$agent' agent with hc run, as $doc says, so it runs in its own terminal under yours. If you were started with hc run yourself, do not start agents: report to your parent instead."
+      jq -cn --arg r "$reason" '{decision: "block", reason: $r,
+        hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
+      break
+    fi
+  done
+}
+
+case "${1:-}" in
+  session|guard) mode=$1 ;;
+  *) echo 'usage: agent-dispatch session|guard  (reads the hook payload on stdin)' >&2; exit 2 ;;
+esac
+if [ -z "${HC_TERMINAL_ID:-}" ]; then
+  cat >/dev/null
+  exit 0
+fi
+case $mode in
+  session) cat >/dev/null; session ;;
+  guard) guard ;;
+esac

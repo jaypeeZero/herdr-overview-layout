@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$HOME/.config/herdr-app/mods/overview/bin/agent-dispatch\"; [ -f \"$f\" ] || exit 0; sh \"$f\" session",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^(Agent|run_subagent)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$HOME/.config/herdr-app/mods/overview/bin/agent-dispatch\"; [ -f \"$f\" ] || exit 0; sh \"$f\" guard",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

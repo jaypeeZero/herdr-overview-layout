@@ -19,6 +19,7 @@ Then:
 1. `git clone https://github.com/jaypeeZero/herdr-overview-layout ~/code/herdr-overview-layout` and run `~/code/herdr-overview-layout/install.sh`. It records what it places in `data/overview-layout/manifest.json`, with a fingerprint of each mod's files. A rerun updates every mod that holds a version this layout shipped (the one it recorded, or, with this repo's git history, any earlier commit's own mod or upstream mod as that commit's `upstream.lock.json` and patch staged it), with no backup. A taken name stops it before it checks or changes anything: a mod with edits made after this layout placed it, or one this layout never shipped. On that stop, tell the person which mod; pass `--replace <name>` only when they agree to have theirs moved into the backup folder. With no `keys.json` in the home, the keys are not bound until Herdr has started once and the install is rerun. A `keys.json` that is not a JSON object is left as it is, with a note. A `layout:overview-layout` keys section the person already has is kept, like a layout file of that name. `./install.sh --help` lists the options.
 2. Merge the hooks from `hooks/claude-settings.hooks.json`, asking first: into `~/.claude/settings.json`, or into the `hooks` key of `~/.config/devin/config.json` for a person who uses only Devin. The install's output names each entry still missing.
 3. Add the allow rules the output names (`Bash(space-log *)` for Claude Code, `Exec(space-log)` for Devin), asking first.
+   Optional: ask whether the person wants their agents' custom helpers started as `hc run` terminals, so they show under the agent. If yes, merge `hooks/agent-dispatch.hooks.json` the same way. The install never asks for it.
 4. Act on the notes: the bin dir on `PATH`, `lazygit`, `gh` logged in.
 5. `herdr-app do layout.switch --name overview-layout`.
 
@@ -73,7 +74,7 @@ root (row)
       space-log {role: background}, dock-badge, wingman {background: true}
 ```
 
-Mods in this repo: `overview` (cards, lanes, the home view, the agents panel, the background that shows `home` while there are no spaces, applies the settings to the layout, and opens the tour), `overview-settings`, `overview-tour` (its own small layout solver, `geometry.js`, since Herdr gives mods no node geometry), `overview-git` and `overview-lazygit` (2×2 frameless launchers), `space-log` (the Progress log and the Board, with `bin/space-log`), `space-repos`, `overview-tabs` (Herdr's `tabs` mod, changed), and `dock-badge` (blocked-agent count on the Dock icon).
+Mods in this repo: `overview` (with `bin/agent-dispatch` and `agent-dispatch.md`, the optional hooks that start agents' custom helpers with `hc run`; cards, lanes, the home view, the agents panel, the background that shows `home` while there are no spaces, applies the settings to the layout, and opens the tour), `overview-settings`, `overview-tour` (its own small layout solver, `geometry.js`, since Herdr gives mods no node geometry), `overview-git` and `overview-lazygit` (2×2 frameless launchers), `space-log` (the Progress log and the Board, with `bin/space-log`), `space-repos`, `overview-tabs` (Herdr's `tabs` mod, changed), and `dock-badge` (blocked-agent count on the Dock icon).
 
 Upstream mods (`upstream.lock.json`): `wingman` (jbped/herdr-mods), gitview's `gitview`, `gitview-diff`, `gitview-ask`, `gitview-agents`, `gitview-keys` (ChmaraX/herdr-gitview v0.6.0 release, with its prebuilt `herdr-gitview` binary), `markdown-panel` (jlopezlira/herdr-kanso), `better-files` (munza/herdr-mods), `walkthrough` (dmazlum/herdr-walkthrough), `pg` (iankressin/herdr-postgres-notebook). Herdr's own `workspace-chrome`, `pane`, and `workspace-status` come with the app.
 
@@ -110,12 +111,12 @@ Each patch is small and does one job. If a pinned upstream moves and a patch no 
 - ⌘B hides the whole sidebar, its toggle included; the tab bar's sidebar button brings it back.
 - gitview's own installer deletes a mod named `gitview-popup` (older gitview shipped one), hence `overview-git`. Don't run gitview's installer over this layout: it also rewires the layout's Changes slot and keys.
 - `herdr-app check` loads a mod under a time budget; wingman's `prism.js` can run out of it on a busy machine and pass the next time, so `install.sh` tries each check up to five times.
-- The hook report matches the three wingman hooks by `# herdr-wingman-hook` and the two space-log hooks by their mode (`sh "$f" hook`, `sh "$f" remind`), since they share a path. A person's own wingman install carries the same marker, so after `--replace wingman` the report can read their PostToolUse entry as present although its matcher lacks Devin's tool names (`edit`, `write`, `notebook_edit`).
+- The hook report matches the three wingman hooks by `# herdr-wingman-hook` and the two space-log hooks by their mode (`sh "$f" hook`, `sh "$f" remind`), since they share a path. The install never reports the optional agent-dispatch hooks as missing. Uninstall lists them as one entry, matched by their command's path (`overview/bin/agent-dispatch`). A person's own wingman install carries the same marker, so after `--replace wingman` the report can read their PostToolUse entry as present although its matcher lacks Devin's tool names (`edit`, `write`, `notebook_edit`).
 - Herdr gives mods no node geometry; the tour reproduces the layout's px and weight arithmetic, and its tab-bar highlights are estimates from `overview-tabs`' button sizes.
 
 ## Done when
 
-- `sh install.test.sh` prints `all passed`.
+- `sh install.test.sh` prints `all passed`, and so do `sh mods/space-log/bin/space-log.test.sh` and `sh mods/overview/bin/agent-dispatch.test.sh`.
 - `./install.sh` prints a `checking <mod> (n of total)` line per mod, then `done`, and `find ~/.config/herdr-app/mods -type l` prints nothing.
 - A second `./install.sh` prints no `backed up`, `linked`, `replaced`, or `keys: bound` line and changes no file in the home.
 - `herdr-app do layout.switch --name overview-layout` draws the tab bar with its Overview button; ⌘⇧O opens the Overview and a card shows for the space; `space-log "hello"` adds a Progress line and the card shows it; from a lead agent's terminal, `printf 'hello\n' | space-log board set hello` prints `Saved card hello` and the card shows at the top of the sidebar.

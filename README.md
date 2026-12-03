@@ -71,6 +71,8 @@ The install never edits your agents' settings. It prints what is missing, and yo
 
 Once merged, the hooks run on every Claude Code and Devin edit, prompt, and session start. Outside a Herdr terminal they do nothing.
 
+Optional: to see each agent's helpers under it in the Agents panel and on its Overview card, merge `hooks/agent-dispatch.hooks.json` too. Inside Herdr, its session-start hook tells the agent to start custom agents (the ones in `~/.claude/agents/` or `~/.config/devin/agents/`) with `hc run`, as `mods/overview/agent-dispatch.md` says. Its other hook refuses to start them in-session. Built-in agents such as `Explore` still run in-session. A skill that expects a custom agent's result back in-session gets it through `hc wait` instead. Leave this hook file out, and agents start their helpers as they normally do.
+
 While the layout runs, its mods:
 
 | Mod | Reads or writes outside the Herdr home |

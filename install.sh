@@ -131,6 +131,9 @@ Wingman PreToolUse|pre # herdr-wingman-hook
 Wingman UserPromptSubmit|prompt # herdr-wingman-hook
 space-log SessionStart|sh "$f" hook
 space-log UserPromptSubmit|sh "$f" remind'
+# The agent-dispatch hooks (hooks/agent-dispatch.hooks.json) are optional: never
+# reported missing, but named on uninstall, both by their command's path.
+OPTIONAL_HOOK_MARKERS='agent-dispatch SessionStart and PreToolUse|overview/bin/agent-dispatch'
 
 if [ -n "$UNINSTALL" ]; then
   [ -f "$MANIFEST" ] || { say "nothing installed"; exit 0; }
@@ -232,7 +235,7 @@ if [ -n "$UNINSTALL" ]; then
   done | sort -u | while IFS= read -r d; do say "kept $d"; done
   [ -d "$BACKUP_ROOT" ] && say "kept $BACKUP_ROOT (your backed-up files are in it)"
 
-  present=$( { echo "$HOOK_MARKERS" | while IFS='|' read -r name marker; do
+  present=$( { printf '%s\n%s\n' "$HOOK_MARKERS" "$OPTIONAL_HOOK_MARKERS" | while IFS='|' read -r name marker; do
       has "$claude" "$marker" && printf '%s (%s)\n' "$name" "$claude" || true
       has "$devin" "$marker" && printf '%s (%s)\n' "$name" "$devin" || true
     done

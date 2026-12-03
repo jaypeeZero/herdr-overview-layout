@@ -769,4 +769,20 @@ check "the report names a hook" "$(said 'Wingman PostToolUse')" "yes"
 check "the settings file is unchanged" "$(cmp -s "$REPO/hooks/claude-settings.hooks.json" "$HOME/.claude/settings.json" && echo yes)" "yes"
 rm "$HOME/.claude/settings.json"
 
+# The optional agent-dispatch hooks are never asked for, but uninstall names them.
+h_dispatch=$tmp/home-dispatch; mkdir -p "$h_dispatch"
+jq -s '{hooks: (.[0].hooks * {SessionStart: (.[0].hooks.SessionStart + .[1].hooks.SessionStart), PreToolUse: (.[0].hooks.PreToolUse + .[1].hooks.PreToolUse)}), permissions: .[0].permissions}' \
+  "$REPO/hooks/claude-settings.hooks.json" "$REPO/hooks/agent-dispatch.hooks.json" > "$HOME/.claude/settings.json"
+run_install "$h_dispatch" "$tmp/bin-dispatch"
+check "the agent-dispatch hooks are not reported missing" "$(said 'agent settings lack')" "no"
+rm "$HOME/.claude/settings.json"
+cp "$REPO/hooks/claude-settings.hooks.json" "$HOME/.claude/settings.json"
+run_install "$h_dispatch" "$tmp/bin-dispatch"
+check "without the agent-dispatch hooks nothing is reported missing" "$(said 'agent-dispatch')" "no"
+jq -s '{hooks: (.[0].hooks * {SessionStart: (.[0].hooks.SessionStart + .[1].hooks.SessionStart), PreToolUse: (.[0].hooks.PreToolUse + .[1].hooks.PreToolUse)}), permissions: .[0].permissions}' \
+  "$REPO/hooks/claude-settings.hooks.json" "$REPO/hooks/agent-dispatch.hooks.json" > "$HOME/.claude/settings.json"
+run_install "$h_dispatch" "$tmp/bin-dispatch" --uninstall --yes
+check "uninstall names the agent-dispatch hooks" "$(said 'agent-dispatch SessionStart and PreToolUse')" "yes"
+rm "$HOME/.claude/settings.json"
+
 [ "$fails" -eq 0 ] && echo "all passed" || { echo "$fails failed"; exit 1; }
